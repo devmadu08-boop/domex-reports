@@ -8,6 +8,7 @@ const groups = [
   { label: "Operations", icon: PackageCheck, tabs: ["operation", "autoDispatch"] },
   { label: "Reports", icon: FileText, tabs: ["riderPerformance", "exports", "allReports", "audit"] },
   { label: "Deliveries", icon: PackageCheck, tabs: ["deliveredConverter", "reschedule"] },
+  { label: "Account", icon: WalletCards, tabs: ["account"] },
   { label: "Finance", icon: WalletCards, tabs: ["pettyCash", "receipt"] },
   { label: "Settings", icon: Settings, tabs: ["whatsappQueue", "settings", "meterChats", "users"] },
 ];

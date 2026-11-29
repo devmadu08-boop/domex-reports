@@ -32,6 +32,7 @@ import DateSelector from "./components/DateSelector.jsx";
 import DeliveredReportConverter from "./components/DeliveredReportConverter.jsx";
 import RiderDeliveryPerformance from "./components/RiderDeliveryPerformance.jsx";
 import RescheduleReport from "./components/RescheduleReport.jsx";
+import AccountCashDesk from "./components/AccountCashDesk.jsx";
 import PettyCashManagement from "./components/PettyCashManagement.jsx";
 import AuditReport from "./components/AuditReport.jsx";
 import ExportButtons from "./components/ExportButtons.jsx";
@@ -146,6 +147,7 @@ const tabs = [
   { id: "deliveredConverter", label: "Delivered Report", mobileLabel: "Delivered", icon: FileText },
   { id: "reschedule", label: "Reschedule Report", mobileLabel: "Reschedule", icon: CalendarClock },
   { id: "receipt", label: "Receipt", mobileLabel: "Receipt", icon: FileText },
+  { id: "account", label: "Account", mobileLabel: "Account", icon: WalletCards },
   { id: "pettyCash", label: "Petty Cash Management", mobileLabel: "Petty Cash", icon: WalletCards },
   { id: "audit", label: "Audit Report", mobileLabel: "Audit", icon: ClipboardCheck },
   { id: "autoDispatch", label: "Auto-Dispatch", mobileLabel: "Dispatch", icon: TrendingUp },
@@ -1387,7 +1389,7 @@ export default function App() {
       <div className="main-dashboard-surface min-w-0">
       <main className="domex-main">
         {effectiveActiveTab !== "dashboard" ? <div className="workspace-page-heading"><span>DOMEX / {settings.branchName || session.branchName} Branch</span><h1>{activeTabLabel}</h1></div> : null}
-        {!["deliveredConverter", "settings", "dashboard", "meterChats", "autoDispatch", "whatsappQueue", "riderPerformance", "speedMeter"].includes(effectiveActiveTab) && effectiveActiveTab !== "noAccess" && (
+        {!["account", "deliveredConverter", "settings", "dashboard", "meterChats", "autoDispatch", "whatsappQueue", "riderPerformance", "speedMeter"].includes(effectiveActiveTab) && effectiveActiveTab !== "noAccess" && (
           <DateSelector
             selectedDate={selectedDate}
             onDateChange={setSelectedDate}
@@ -1519,6 +1521,13 @@ export default function App() {
             session={session}
             onBackToDashboard={() => setActiveTab("dashboard")}
           />
+        )}
+
+        {effectiveActiveTab === "account" && (
+          <AccountCashDesk key={session.branchName + ":" + selectedDate} date={selectedDate}
+            branch={settings.branchName || session.branchName} floatAmount={settings.pettyCashFloatAmount}
+            canOpenPettyCash={canAccessTab(session, "pettyCash")} onOpenPettyCash={() => setActiveTab("pettyCash")}
+            onDateChange={setSelectedDate} />
         )}
 
         {effectiveActiveTab === "pettyCash" && (

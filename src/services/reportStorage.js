@@ -34,6 +34,7 @@ const emptyReport = {
   delivered: {},
   rescheduleRows: [],
   pettyCash: null,
+  account: null,
   audit: null,
 };
 
@@ -598,6 +599,9 @@ export function deleteDeliveredReport(date, riderName) {
   const isEmpty =
     (store[date].courierRows?.length || 0) === 0 &&
     !store[date].operation &&
+    !store[date].account &&
+    !store[date].pettyCash &&
+    !Object.keys(store[date].riderDeliveryPerformance || {}).length &&
     (store[date].rescheduleRows?.length || 0) === 0 &&
     Object.keys(normalizeDelivered(store[date].delivered)).length === 0;
 
@@ -622,6 +626,9 @@ export function deleteReportType(date, type) {
   const isEmpty =
     (store[date].courierRows?.length || 0) === 0 &&
     !store[date].operation &&
+    !store[date].account &&
+    !store[date].pettyCash &&
+    !Object.keys(store[date].riderDeliveryPerformance || {}).length &&
     (store[date].rescheduleRows?.length || 0) === 0 &&
     Object.keys(normalizeDelivered(store[date].delivered)).length === 0;
 
@@ -661,6 +668,7 @@ export function getAllReports() {
       rescheduleRows: value.rescheduleRows || [],
       riderDeliveryPerformance: value.riderDeliveryPerformance || {},
       pettyCash: value.pettyCash || null,
+      account: value.account || null,
       updatedAt: value.updatedAt,
     }))
     .sort((a, b) => a.date.localeCompare(b.date));

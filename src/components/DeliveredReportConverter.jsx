@@ -5,6 +5,7 @@ import { captureElementAsPngDataUrl, exportElementsAsPng, exportElementsAsPortra
 import { deleteDeliveredReport, getAllDeliveredRiderNames, getDeliveredReport, getDeliveredRiderNames, getReportByDate, getSettings, saveCourierName, saveDeliveredReport as saveDeliveredReportByRider, saveReportType, saveRescheduleRows, saveSettings } from "../services/reportStorage.js";
 import { getCurrentWhatsAppAccountKey, sendConvertReportToWhatsApp, sendReportToWhatsAppRecipient, sendTextToWhatsAppRecipient } from "../services/whatsappApi.js";
 import { fetchDomexDeliveredCsv } from "../services/domexAutomationApi.js";
+import { getIncludedDeliveredEntries, isSpecialTrackingNo, parseDeliveredMoney as parseMoney, totalDeliveredCash } from "../utils/deliveredCash.js";
 import { detectRiderReportCsvType, normalizeRiderName, normalizeTrackingNo, parseDeliveredCsv, parseRescheduleCsv, reconcileDeliveredTracking } from "../utils/deliveredReconciliation.js";
 import {
   EXTRA_RESCHEDULE_IGNORE_REASONS,
@@ -78,14 +79,11 @@ export default function DeliveredReportConverter({ onSaved, companyName = "Domes
   }, [reconciliation]);
 
   const validEntries = useMemo(() => {
-    return entries.filter(e => !ignoredTrackingSet.has(normalizeTrackingNo(e.trackingNo)));
-  }, [entries, ignoredTrackingSet]);
+    return getIncludedDeliveredEntries(entries, reconciliation);
+  }, [entries, reconciliation]);
 
   const specialValue = validEntries.reduce((sum, entry) => (isSpecialTrackingNo(entry.trackingNo) ? sum + parseMoney(entry.value) : sum), 0);
-  const totalValue = validEntries.reduce((sum, entry) => {
-    if (!includeSpecialTracking && isSpecialTrackingNo(entry.trackingNo)) return sum;
-    return sum + parseMoney(entry.value);
-  }, 0);
+  const totalValue = totalDeliveredCash(validEntries, includeSpecialTracking);
   const reportPages = useMemo(() => paginateDeliveredEntries(validEntries), [validEntries]);
   const pageCount = reportPages.length || 1;
   const hasMultiplePdfPages = pageCount > 1;
@@ -1222,15 +1220,6 @@ function findRiderPhone(numbers = {}, riderName) {
 function buildMissingReminderMessage({ reportDate, riderName, missing }) {
   const trackingList = missing.map((item, index) => `${index + 1}. *${item.trackingNo}*`).join("\n");
   return `⚠️ *Missing Parcel Reminder*\n\n📅 Date: *${reportDate}*\n🛵 Rider: *${riderName}*\n📦 Missing: *${missing.length}*\n\n${trackingList}\n\n_Please check these parcels and inform the branch._`;
-}
-
-function isSpecialTrackingNo(value) {
-  return /^CS(?:40|80)\d{7}$/i.test(String(value || "").trim());
-}
-
-function parseMoney(value) {
-  const parsed = parseFloat(String(value || "0").replace(/,/g, ""));
-  return Number.isFinite(parsed) ? parsed : 0;
 }
 
 function normalizeMoney(value) {
