@@ -1,0 +1,8 @@
+{
+  "appId":"com.domex.dailyreports","productName":"DOMEX Daily Report System","artifactName":"DOMEX-Daily-Report-Setup.exe","asar":true,
+  "directories":{"output":"../release/standalone","buildResources":"../assets"},
+  "files":["*.cjs","splash.html","interaction.html","frontend/**/*","release-public-key.pem","package.json"],
+  "win":{"target":[{"target":"nsis","arch":["x64"]}],"icon":"../assets/domex.ico","signtoolOptions":{"publisherName":"DOMEX Report System"},"requestedExecutionLevel":"asInvoker"},
+  "nsis":{"oneClick":false,"perMachine":false,"allowElevation":false,"allowToChangeInstallationDirectory":true,"createDesktopShortcut":true,"createStartMenuShortcut":true,"shortcutName":"DOMEX Daily Report System","uninstallDisplayName":"DOMEX Daily Report System","deleteAppDataOnUninstall":false,"runAfterFinish":true,"include":"../installer.nsh"},
+  "electronLanguages":["en-US"],"publish":null
+}

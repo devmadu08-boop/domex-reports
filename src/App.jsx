@@ -37,6 +37,7 @@ import AuditReport from "./components/AuditReport.jsx";
 import ExportButtons from "./components/ExportButtons.jsx";
 import CourierAutomationPanel from "./components/CourierAutomationPanel.jsx";
 import SpeedMeterWorkspace from "./components/SpeedMeterWorkspace.jsx";
+import {registerDesktopReceiver,rememberDesktopBase,readDesktopBase,sameDesktopData,getDesktopSyncState} from './services/desktopSync.js';
 import AllInOneReports from "./components/AllInOneReports.jsx";
 import OperationReportForm, { emptyOperationForm } from "./components/OperationReportForm.jsx";
 import { CourierPerformanceReport, OperationReport } from "./components/ReportTable.jsx";
@@ -131,7 +132,7 @@ import {
   syncWhatsAppBackupSnapshot,
 } from "./services/whatsappApi.js";
 import { todayIso, displayDate } from "./utils/date.js";
-import { exportBothAsPdf, exportElementAsPdf, exportElementAsPng } from "./utils/exportReports.js";
+import { exportBothAsPdf, exportElementAsPdf, exportElementAsPng,exportCsv } from "./utils/exportReports.js";
 import { getReconciliationReviewStatus } from "./utils/deliveredReconciliationReview.js";
 
 const tabs = [
@@ -268,6 +269,16 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
+  useEffect(()=>{
+    if(!window.domexDesktop)return;
+    return registerDesktopReceiver(snapshot=>{
+      if(unsavedDraftUpdatedAtRef.current)return false;
+      applyingRemoteSnapshotRef.current=true;
+      try{restoreBackupData(snapshot,{silent:true});handleRestoreBackup();lastCloudUpdateRef.current=snapshot.cloudUpdatedAt||'';return true;}
+      finally{applyingRemoteSnapshotRef.current=false;}
+    });
+  },[session?.branchName,selectedDate]);
+
   useEffect(() => {
     if (!session) return;
     const allowed = visibleTabs.some((tab) => tab.id === activeTab);
@@ -309,7 +320,7 @@ export default function App() {
     }
     let cancelled = false;
     setFirebaseAuthReady(false);
-    ensureFirebaseAuthForSession(session.authProvider || "password")
+    const authenticate=()=>ensureFirebaseAuthForSession(session.authProvider || "password")
       .then(() => {
         if (!cancelled) setFirebaseAuthReady(true);
       })
@@ -318,7 +329,10 @@ export default function App() {
         setFirebaseStatus("Firebase authentication required");
         setCloudStatus(error.message || "Firebase authentication failed.");
       });
-    return () => { cancelled = true; };
+    authenticate();
+    if(window.domexDesktop)window.addEventListener('online',authenticate);
+    const authRetry=window.domexDesktop?window.setInterval(()=>{if(navigator.onLine)authenticate();},30000):null;
+    return () => { cancelled = true;if(window.domexDesktop)window.removeEventListener('online',authenticate);if(authRetry)window.clearInterval(authRetry); };
   }, [session?.branchName, session?.authProvider, session?.userId]);
 
   useEffect(() => {
@@ -463,7 +477,7 @@ export default function App() {
     if (!session?.branchName) return;
     if (!firebaseBootstrapped) return;
     if (!shouldRunWeeklyBackup(settings)) return;
-    downloadBackupFile("weekly-auto");
+    if(!window.domexDesktop)downloadBackupFile("weekly-auto");
     saveWeeklyBackupToFirebase()
       .then(() => setCloudStatus("Weekly Firebase backup saved."))
       .catch((error) => setCloudStatus(error.message || "Weekly Firebase backup failed."));
@@ -499,10 +513,12 @@ export default function App() {
     const unsubscribe = addDataChangeListener(scheduleBackupSync);
     const snapshotTimer = window.setInterval(scheduleBackupSync, 60000);
     window.addEventListener("online", scheduleBackupSync);
+    if(window.domexDesktop)window.addEventListener('domex-sync-state',scheduleBackupSync);
     return () => {
       window.clearTimeout(backupSyncTimerRef.current);
       window.clearInterval(snapshotTimer);
       window.removeEventListener("online", scheduleBackupSync);
+      if(window.domexDesktop)window.removeEventListener('domex-sync-state',scheduleBackupSync);
       unsubscribe();
     };
   }, [session?.branchName, session?.userId, session?.role, firebaseBootstrapped, settings.backupWhatsappNumber, settings.rescheduleApprovalReaction]);
@@ -570,6 +586,7 @@ export default function App() {
         applyingRemoteSnapshotRef.current = true;
         try {
           restoreBackupData(snapshot, { silent: true });
+          rememberDesktopBase(snapshot,session.branchName);
           handleRestoreBackup();
           setCloudStatus(`Firebase downloaded: ${new Date(snapshot.cloudUpdatedAt || snapshot.exportedAt).toLocaleTimeString()}`);
           setFirebaseStatus("Firebase connected");
@@ -729,6 +746,13 @@ export default function App() {
 
   async function handleLogin(branchName, password) {
     try {
+      if(window.domexDesktop){
+        const account=await window.domexDesktop.login({branchName,password});
+        await ensureFirebaseAuthForSession('password').catch(()=>{});
+        const nextSession=createSessionFromUser(account,{authProvider:'password'});
+        setFirebaseBootstrapped(false);setSession(nextSession);setActiveTab(getFirstAccessibleTab(nextSession,tabs));bootstrappedCloudRef.current=false;
+        showNotice(account.offline?'Signed in offline. Saved report changes will sync after reconnecting.':`Logged in as ${nextSession.branchName}.`);return;
+      }
       await ensureFirebaseAuthForSession("password").catch((error) => {
         setFirebaseStatus("Firebase authentication required");
         setCloudStatus(error.message || "Enable Firebase Anonymous authentication for branch sync.");
@@ -817,7 +841,9 @@ export default function App() {
   }
 
   function shouldApplyCloudSnapshot(snapshot) {
+    if(window.domexDesktopRestorePending)return false;
     if (unsavedDraftUpdatedAtRef.current) return false;
+    if(window.domexDesktop){if(getPendingCloudSync())return false;const base=readDesktopBase(session.branchName);if(base&&!sameDesktopData(createBackupData(),base))return false;}
     const cloudTime = new Date(snapshot.cloudUpdatedAt || snapshot.exportedAt || 0).getTime();
     const localTime = new Date(getLocalUpdatedAt() || 0).getTime();
     const draftTime = new Date(unsavedDraftUpdatedAtRef.current || 0).getTime();
@@ -839,6 +865,7 @@ export default function App() {
       if (shouldApplyCloudSnapshot(snapshot)) {
         applyingRemoteSnapshotRef.current = true;
         restoreBackupData(snapshot, { silent: true });
+        rememberDesktopBase(snapshot,session.branchName);
         handleRestoreBackup();
         setCloudStatus("Firebase settings and reports loaded.");
         setFirebaseStatus("Firebase connected");
@@ -874,8 +901,19 @@ export default function App() {
     setOperationForm(normalizedOperation || { ...emptyOperationForm, target: savedSettings.operationTarget || "" });
     setCourierForm(emptyCourierForm);
     setEditingCourierId(null);
+    if(window.domexDesktop){
+      const saved=readDesktopDraft(date);unsavedDraftUpdatedAtRef.current=saved.courierDirty||saved.operationDirty?new Date().toISOString():'';
+      if(saved.courierDirty){setCourierForm(saved.courier);setEditingCourierId(saved.editingId||null);}
+      if(saved.operationDirty)setOperationForm(saved.operation);
+    }
     refreshHistory();
   }
+
+  function desktopDraftKey(date=selectedDate){return 'domex-desktop-form-draft::'+session?.branchName+'::'+date;}
+  function readDesktopDraft(date=selectedDate){try{return JSON.parse(localStorage.getItem(desktopDraftKey(date))||'{}');}catch{return {};}}
+  function saveDesktopDraft(patch){if(!window.domexDesktop)return;const next={...readDesktopDraft(),...patch};if(next.courierDirty||next.operationDirty){localStorage.setItem(desktopDraftKey(),JSON.stringify(next));unsavedDraftUpdatedAtRef.current=new Date().toISOString();}else{localStorage.removeItem(desktopDraftKey());unsavedDraftUpdatedAtRef.current='';}}
+  function setCourierDraft(next){const value=typeof next==='function'?next(courierForm):next;setCourierForm(value);saveDesktopDraft({courier:value,courierDirty:true,editingId:editingCourierId});}
+  function setOperationDraft(next){const value=typeof next==='function'?next(operationForm):next;setOperationForm(value);saveDesktopDraft({operation:value,operationDirty:true});}
 
   function calculateDeliveryPercent(row) {
     const onRoute = Number(row.onRouteCount) || 0;
@@ -892,13 +930,15 @@ export default function App() {
       id: editingCourierId || crypto.randomUUID(),
       deliveryPercent: calculateDeliveryPercent(courierForm),
     };
+    const currentRows=window.domexDesktop?getReportByDate(selectedDate).courierRows:courierRows;
     const nextRows = editingCourierId
-      ? courierRows.map((row) => (row.id === editingCourierId ? normalized : row))
-      : [...courierRows, normalized];
+      ? currentRows.map((row) => (row.id === editingCourierId ? normalized : row))
+      : [...currentRows, normalized];
 
     setCourierRows(nextRows);
     saveReportType(selectedDate, "courierRows", nextRows);
     unsavedDraftUpdatedAtRef.current = "";
+    saveDesktopDraft({courierDirty:false,courier:null,editingId:null});
     setCourierForm(emptyCourierForm);
     setEditingCourierId(null);
     setCourierNames(saveCourierName(normalized.courierName));
@@ -915,6 +955,7 @@ export default function App() {
       pickupCount: row.pickupCount ?? "",
     });
     setEditingCourierId(row.id);
+    saveDesktopDraft({courier:{...row},courierDirty:true,editingId:row.id});
     setActiveTab("courier");
   }
 
@@ -922,7 +963,7 @@ export default function App() {
     if (!confirm("Delete this courier row?")) return;
     const nextRows = courierRows.filter((row) => row.id !== id);
     saveReportType(selectedDate, "courierRows", nextRows);
-    unsavedDraftUpdatedAtRef.current = "";
+    if(!window.domexDesktop)unsavedDraftUpdatedAtRef.current = "";
     setCourierRows(nextRows);
     refreshHistory();
     showNotice("Courier row deleted.");
@@ -933,13 +974,14 @@ export default function App() {
     const nextOperation = withAchievement(operationForm);
     setOperation(nextOperation);
     saveReportType(selectedDate, "operation", nextOperation);
+    saveDesktopDraft({operationDirty:false,operation:null});
     refreshHistory();
     showNotice("Operation report saved successfully.");
   }
 
   function handleSaveCourierReport() {
     saveReportType(selectedDate, "courierRows", courierRows);
-    unsavedDraftUpdatedAtRef.current = "";
+    if(!window.domexDesktop)unsavedDraftUpdatedAtRef.current = "";
     refreshHistory();
     showNotice("Courier performance report saved successfully.");
   }
@@ -1035,6 +1077,8 @@ export default function App() {
   }
 
   async function syncBackupSnapshotToBackend() {
+    if(window.domexDesktopRestorePending)return;
+    if(window.domexDesktop&&(getPendingCloudSync()||getDesktopSyncState().pending))return;
     const savedSettings = getSettings();
     const snapshot = createBackupData();
     if (!firebaseBootstrapped && !snapshot.localUpdatedAt) return;
@@ -1384,7 +1428,7 @@ export default function App() {
             selectedDate={selectedDate}
             rows={courierRows}
             form={courierForm}
-            setForm={setCourierForm}
+            setForm={window.domexDesktop?setCourierDraft:setCourierForm}
             editingId={editingCourierId}
             onSubmit={handleCourierSubmit}
             onEdit={handleCourierEdit}
@@ -1397,6 +1441,7 @@ export default function App() {
             onCancel={() => {
               setCourierForm(emptyCourierForm);
               setEditingCourierId(null);
+              saveDesktopDraft({courierDirty:false,courier:null,editingId:null});
             }}
           />
         )}
@@ -1405,7 +1450,7 @@ export default function App() {
           <OperationReportForm
             selectedDate={selectedDate}
             form={operationForm}
-            setForm={setOperationForm}
+            setForm={window.domexDesktop?setOperationDraft:setOperationForm}
             onSubmit={handleOperationSubmit}
             onDeleteSavedReport={() => handleDeleteSavedReportType("operation")}
             stableTarget={stableTarget}
@@ -1434,6 +1479,8 @@ export default function App() {
                 reportDate={selectedDate}
                 onCourierPng={() => runExport(() => exportElementAsPng(courierReportRef.current, "Branch_Courier_Performance_Report", selectedDate))}
                 onCourierPdf={() => runExport(() => exportElementAsPdf(courierReportRef.current, "Branch_Courier_Performance_Report", selectedDate))}
+                onCourierCsv={window.domexDesktop?()=>exportCsv([['Date','Courier Name','On Route Count','Delivery Count','Resend Count','Delivery %','Pickup Count'],...courierRows.map(r=>[selectedDate,r.courierName,r.onRouteCount,r.deliveryCount,r.resendCount,r.deliveryPercent,r.pickupCount])],'Courier_Performance_'+selectedDate):undefined}
+                onOperationCsv={window.domexDesktop?()=>exportCsv([['Date','Inward','Same Day %','1St Day %','Total %','Outward','Missed Route','Target','Achievement %'],[selectedDate,operation?.inward,operation?.sameDayPercent,operation?.firstDayPercent,operation?.totalPercent,operation?.outward,operation?.missedRouteCount,operation?.target,operation?.achievement]],'Daily_Operation_'+selectedDate):undefined}
                 onOperationPng={() => runExport(() => exportElementAsPng(operationReportRef.current, "Operation_Report", selectedDate))}
                 onOperationPdf={() => runExport(() => exportElementAsPdf(operationReportRef.current, "Operation_Report", selectedDate))}
                 onBothPdf={() => runExport(() => exportBothAsPdf([courierReportRef.current, operationReportRef.current], selectedDate))}

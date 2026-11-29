@@ -16,8 +16,10 @@ import { getWhatsAppQueueStatus, startWhatsAppQueueWorker } from "./whatsapp/wha
 import { startRegionalDispatchAutomation } from "./domex/regionalDispatchAutomationService.js";
 import regionalDispatchRoutes from "./domex/regionalDispatchRoutes.js";
 import { createMeterRoutes } from "./meter/meterRoutes.js";
+import {createDesktopSessionRoutes} from './desktop/sessionRoutes.js';
 
 const app = express();
+app.set('trust proxy','loopback');
 const port = Number(process.env.PORT || 3001);
 const host = process.env.HOST || "127.0.0.1";
 const allowedOrigins = (process.env.ALLOWED_ORIGINS || "")
@@ -77,6 +79,7 @@ app.use("/api/meter-monitor", meterMonitorRoutes);
 app.use("/api/domex", domexAutomationRoutes);
 app.use("/api/regional-dispatch", regionalDispatchRoutes);
 app.use("/api/meter-workspace", createMeterRoutes());
+app.use('/api/desktop-session',createDesktopSessionRoutes());
 
 const distPath = path.resolve("dist");
 if (fs.existsSync(distPath)) {

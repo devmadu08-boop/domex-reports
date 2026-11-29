@@ -1,6 +1,7 @@
 import { get, onValue, ref, runTransaction, serverTimestamp, set, update } from "firebase/database";
 import { realtimeDb } from "./firebase.js";
 import { createBackupData, getActiveBranch, getUsers } from "./reportStorage.js";
+import {isDesktop,mergeSnapshots,readDesktopBase,rememberDesktopBase,receiveDesktopSnapshot,setDesktopSyncState,setDesktopResolver,getDesktopSyncState,desktopBusiness,sameDesktopData} from './desktopSync.js';
 
 const ENCODED_KEY_PREFIX = "__firebase_key__";
 const INVALID_FIREBASE_KEY = /[.#$\[\]\/]/;
@@ -65,11 +66,60 @@ function buildCloudSnapshot(reason, sourceClientId) {
 }
 
 async function writeCloudSnapshot(snapshot) {
+  if(isDesktop())return writeDesktopSnapshot(snapshot);
   await set(cloudReportRef(snapshot.branchName), {
     snapshot: toFirebaseJson(snapshot),
     updatedAt: serverTimestamp(),
   });
   return snapshot;
+}
+
+async function desktopConnected(){
+  if(window.domexDesktopRestorePending)throw Error('A restored local backup is waiting for review in Desktop settings. Cloud sync is paused.');
+  if(!navigator.onLine)throw Error('Offline. Your changes are saved in the encrypted local queue.');
+  await new Promise((resolve,reject)=>{let stop=()=>{};const timer=setTimeout(()=>{stop();reject(Error('Firebase is unavailable. Local changes remain queued.'));},2500);stop=onValue(ref(realtimeDb,'.info/connected'),s=>{if(s.val())queueMicrotask(()=>{stop();clearTimeout(timer);resolve();});},error=>{clearTimeout(timer);stop();reject(error);});});
+}
+const business=desktopBusiness;
+async function writeDesktopSnapshot(snapshot,resolution=null,expectedRemote=null){
+  await desktopConnected();
+  const branch=snapshot.branchName,base=readDesktopBase(branch)||{reports:{},courierNames:[],settings:{}};
+  let conflicts=[],remoteSnapshot=null,changedDuringReview=false;
+  const target=cloudReportRef(branch),hold=onValue(target,()=>{});
+  let result;
+  try{
+  // Firebase transactions may first receive null from an uninitialized local cache.
+  // Hold a subscription and fetch first, otherwise a legitimate edit can look like a deletion.
+  await get(target);
+  result=await runTransaction(target,value=>{
+    remoteSnapshot=fromFirebaseJson(value?.snapshot||{reports:{},courierNames:[],settings:{}});
+    if(resolution&&String(remoteSnapshot.cloudUpdatedAt||'')!==expectedRemote){changedDuringReview=true;return;}
+    const merged=mergeSnapshots(business(base),business(snapshot),business(remoteSnapshot),resolution);conflicts=merged.conflicts;
+    if(conflicts.length&&!resolution)return;
+    return {snapshot:toFirebaseJson({...remoteSnapshot,...snapshot,...merged.data}),updatedAt:serverTimestamp()};
+  },{applyLocally:false});
+  }finally{hold();}
+  if(!result.committed){
+    setDesktopSyncState({pending:true,conflicts,branch});
+    setDesktopResolver(async choice=>{
+      if(getActiveBranch()!==branch)throw Error('Return to the affected branch before resolving.');
+      if(!sameDesktopData(createBackupData(),snapshot))throw Error('Local data changed. Wait for the refreshed conflict list before resolving.');
+      const written=await writeDesktopSnapshot({...snapshot,cloudUpdatedAt:new Date().toISOString()},choice,String(remoteSnapshot.cloudUpdatedAt||''));
+      if(!written.desktopReconcilePending)localStorage.removeItem(pendingSyncStorageKey(branch));
+      return {message:'Conflict resolution saved to the shared database.'};
+    });
+    throw Error(changedDuringReview?'Server data changed during review. Refresh and review the conflicts again.':'Both devices changed the same report data. Review Desktop settings; neither version was discarded.');
+  }
+  const raw=fromFirebaseJson(result.snapshot.val().snapshot),written={...raw,reports:raw.reports||{},courierNames:raw.courierNames||[],settings:raw.settings||{}};
+  const unchanged=getActiveBranch()===branch&&sameDesktopData(createBackupData(),snapshot);
+  const same=sameDesktopData(written,snapshot);
+  if(unchanged&&(same||receiveDesktopSnapshot(written))){rememberDesktopBase(written,branch);setDesktopSyncState({pending:false,conflicts:[]});setDesktopResolver(null);return written;}
+  // These submitted values were acknowledged. Keep unseen remote changes out of
+  // the local baseline until the editor accepts them; newer local edits then
+  // cannot be mistaken for a conflict with our own just-completed write.
+  rememberDesktopBase(snapshot,branch);
+  savePendingCloudSync(snapshot,Error('Local editing is in progress; cloud reconciliation will resume after saving.'));
+  setDesktopSyncState({pending:true,conflicts:[],branch});
+  return {...written,desktopReconcilePending:true};
 }
 
 function pendingSyncStorageKey(branchName = getActiveBranch()) {
@@ -98,6 +148,7 @@ function savePendingCloudSync(snapshot, error) {
     }
   }
 }
+export function markDesktopPending(){if(!isDesktop()||!getActiveBranch())return;savePendingCloudSync(buildCloudSnapshot('desktop-local-save',localStorage.getItem('daily-courier-report-sync-client-id')||''),Error('Waiting for a verified cloud connection.'));setDesktopSyncState({...getDesktopSyncState(),pending:true});}
 
 export async function uploadLocalSnapshotToFirebase(reason = "manual", sourceClientId = "") {
   return writeCloudSnapshot(buildCloudSnapshot(reason, sourceClientId));
@@ -106,11 +157,12 @@ export async function uploadLocalSnapshotToFirebase(reason = "manual", sourceCli
 export async function syncLocalSnapshotWithRecovery(reason = "auto", sourceClientId = "") {
   const snapshot = buildCloudSnapshot(reason, sourceClientId);
   try {
-    await writeCloudSnapshot(snapshot);
-    localStorage.removeItem(pendingSyncStorageKey(snapshot.branchName));
-    return { ...snapshot, queued: false };
+    const written=await writeCloudSnapshot(snapshot);
+    if(!written?.desktopReconcilePending)localStorage.removeItem(pendingSyncStorageKey(snapshot.branchName));
+    return { ...written, queued: Boolean(written?.desktopReconcilePending) };
   } catch (error) {
     savePendingCloudSync(snapshot, error);
+    if(isDesktop())setDesktopSyncState({...getDesktopSyncState(),pending:true});
     return { ...snapshot, queued: true, queueError: error?.message || "Cloud connection unavailable." };
   }
 }
@@ -146,9 +198,9 @@ export async function flushPendingCloudSync() {
       reason: "automatic-cloud-recovery",
       cloudUpdatedAt: new Date().toISOString(),
     };
-    await writeCloudSnapshot(snapshot);
-    localStorage.removeItem(pendingSyncStorageKey());
-    return { ...snapshot, recovered: true };
+    const written=await writeCloudSnapshot(snapshot);
+    if(!written?.desktopReconcilePending)localStorage.removeItem(pendingSyncStorageKey());
+    return { ...written, recovered: true };
   } catch (error) {
     savePendingCloudSync(
       pending.snapshot || buildCloudSnapshot(pending.reason || "automatic-cloud-recovery", pending.sourceClientId || ""),
@@ -177,6 +229,7 @@ export async function saveWeeklyBackupToFirebase() {
 }
 
 export async function downloadSnapshotFromFirebase() {
+  if(isDesktop())await desktopConnected();
   const cloudSnapshot = await get(cloudReportRef());
   if (!cloudSnapshot.exists()) return null;
   return fromFirebaseJson(cloudSnapshot.val()?.snapshot || null);

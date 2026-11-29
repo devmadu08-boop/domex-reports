@@ -21,6 +21,8 @@ vite-dev.err.log
 /desktop/__pycache__/
 /desktop/electron/node_modules/
 /desktop/dist-electron/
+/desktop/electron/frontend/
+/desktop/runtime/
 /tmp/speed-meter-inspect/
 
 backend/data/

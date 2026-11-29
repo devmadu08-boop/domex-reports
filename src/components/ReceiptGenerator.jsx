@@ -122,6 +122,7 @@ export default function ReceiptGenerator({ session }) {
 
   function handlePrint() {
     const printContent = receiptRef.current.innerHTML;
+    if(window.domexDesktop?.printHtml){window.domexDesktop.printHtml(`<html><head><title>Print Receipt</title><style>@page{size:A4 portrait;margin:0}body{margin:0;font-family:Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}.print-container{width:210mm;height:148.5mm;position:relative;background:white;overflow:hidden}</style></head><body><div class="print-container">${printContent}</div></body></html>`).catch(error=>alert(error.message));return;}
     const printWindow = window.open('', '_blank');
     if (!printWindow) {
       alert("Please allow popups to print.");

@@ -2,6 +2,10 @@
 
 A simple React + Vite web app for entering daily courier branch data and exporting official-looking reports as PNG or PDF for WhatsApp sharing.
 
+## Windows desktop
+
+The standalone Electron app bundles this frontend locally, with native controls, encrypted offline report drafts, conflict-aware synchronization and an NSIS installer. Run `npm run desktop:dev` or `npm run desktop:build`. See [desktop documentation](desktop/README.md) for setup, security, release and test details.
+
 ## Features
 
 - DOMEX islandwide dashboard with scenic artwork, cream cards, a grouped top menu, report-date search, and a 7/14-day performance chart based on saved reports

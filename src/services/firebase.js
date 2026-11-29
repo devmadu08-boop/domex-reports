@@ -1,6 +1,6 @@
 import { initializeApp } from "firebase/app";
 import { getAnalytics, isSupported } from "firebase/analytics";
-import { getAuth } from "firebase/auth";
+import { getAuth,initializeAuth,browserLocalPersistence } from "firebase/auth";
 import { getDatabase } from "firebase/database";
 
 const firebaseConfig = {
@@ -16,10 +16,10 @@ const firebaseConfig = {
 
 export const firebaseApp = initializeApp(firebaseConfig);
 export const realtimeDb = getDatabase(firebaseApp);
-export const firebaseAuth = getAuth(firebaseApp);
+export const firebaseAuth = window.domexDesktop?initializeAuth(firebaseApp,{persistence:browserLocalPersistence}):getAuth(firebaseApp);
 export let firebaseAnalytics = null;
 
-isSupported()
+if(!window.domexDesktop)isSupported()
   .then((supported) => {
     if (supported) {
       firebaseAnalytics = getAnalytics(firebaseApp);

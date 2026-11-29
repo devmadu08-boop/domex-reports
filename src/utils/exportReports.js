@@ -1,5 +1,8 @@
 import { captureNativeReport } from "./captureNativeReport.js";
 import jsPDF from "jspdf";
+import {reportCsv} from '../../shared/desktopCsv.js';
+
+export function exportCsv(rows,name){const url=URL.createObjectURL(new Blob([reportCsv(rows)],{type:'text/csv;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download=name+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),10000);}
 
 const scale = 3;
 

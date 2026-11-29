@@ -5,7 +5,10 @@
     "server": "node backend/server.js",
     "dev:all": "concurrently \"npm run server\" \"npm run dev\"",
     "build": "vite build",
-    "preview": "vite preview --host 127.0.0.1"
+    "preview": "vite preview --host 127.0.0.1",
+    "desktop:dev": "node desktop/scripts/build.mjs --dev",
+    "desktop:build": "node desktop/scripts/build.mjs",
+    "desktop:test": "node --test tests/desktop*.test.js tests/desktop*.test.mjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "latest",

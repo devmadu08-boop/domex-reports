@@ -1,4 +1,4 @@
-import { browserLocalPersistence, GoogleAuthProvider, setPersistence, signInAnonymously, signInWithPopup, signOut } from "firebase/auth";
+import { browserLocalPersistence, GoogleAuthProvider, setPersistence, signInAnonymously, signInWithPopup, signInWithCredential, signOut } from "firebase/auth";
 import { firebaseAuth } from "./firebase.js";
 
 const googleProvider = new GoogleAuthProvider();
@@ -6,7 +6,8 @@ googleProvider.setCustomParameters({ prompt: "select_account" });
 
 export async function loginWithGoogleAccount() {
   await setPersistence(firebaseAuth, browserLocalPersistence);
-  const credential = await signInWithPopup(firebaseAuth, googleProvider);
+  const tokens=window.domexDesktop?await window.domexDesktop.googleLogin():null;
+  const credential = tokens?await signInWithCredential(firebaseAuth,GoogleAuthProvider.credential(tokens.idToken,tokens.accessToken)):await signInWithPopup(firebaseAuth, googleProvider);
   return {
     uid: credential.user.uid,
     email: credential.user.email || "",

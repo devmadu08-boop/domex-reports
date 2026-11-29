@@ -8,6 +8,8 @@ export default function ExportButtons({
   onOperationPng,
   onOperationPdf,
   onBothPdf,
+  onCourierCsv,
+  onOperationCsv,
   courierReportRef,
   operationReportRef,
   reportDate,
@@ -22,6 +24,7 @@ export default function ExportButtons({
         pdfLabel="PDF"
         onPng={onCourierPng}
         onPdf={onCourierPdf}
+        onCsv={onCourierCsv}
         disabled={disabled}
         reportRef={courierReportRef}
         reportTitle="Branch Courier Performance Report"
@@ -35,6 +38,7 @@ export default function ExportButtons({
         pdfLabel="PDF"
         onPng={onOperationPng}
         onPdf={onOperationPdf}
+        onCsv={onOperationCsv}
         disabled={disabled}
         reportRef={operationReportRef}
         reportTitle="Operation Report"
@@ -64,7 +68,7 @@ export default function ExportButtons({
   );
 }
 
-function ExportCard({ title, helper, pngLabel, pdfLabel, onPng, onPdf, disabled, reportRef, reportTitle, reportType, reportDate }) {
+function ExportCard({ title, helper, pngLabel, pdfLabel, onPng, onPdf, onCsv, disabled, reportRef, reportTitle, reportType, reportDate }) {
   return (
     <div className="export-glass-card">
       <div className="mb-3 flex items-start justify-between gap-3">
@@ -81,6 +85,7 @@ function ExportCard({ title, helper, pngLabel, pdfLabel, onPng, onPdf, disabled,
         items={[
           { label: pngLabel, icon: Download, onClick: onPng, tone: "green" },
           { label: pdfLabel, icon: FileDown, onClick: onPdf, tone: "red" },
+          ...(onCsv?[{label:'CSV',icon:Download,onClick:onCsv,tone:'green'}]:[]),
         ]}
         extraAction={<SendToWhatsAppButton reportRef={reportRef} reportTitle={reportTitle} reportType={reportType} reportDate={reportDate} disabled={disabled} compact />}
       />

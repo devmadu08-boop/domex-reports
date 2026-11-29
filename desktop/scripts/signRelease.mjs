@@ -1,0 +1,13 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+const desktop=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const version=JSON.parse(fs.readFileSync(path.join(desktop,'electron/package.json'),'utf8')).version;
+const file=path.join(desktop,'release/standalone/DOMEX-Daily-Report-Setup.exe');
+const payload={version,url:`https://bot.domex.work.gd/downloads/desktop/releases/${version}/DOMEX-Daily-Report-Setup.exe`,sha512:crypto.createHash('sha512').update(fs.readFileSync(file)).digest('hex'),size:fs.statSync(file).size};
+const publicKey=fs.readFileSync(path.join(desktop,'electron/release-public-key.pem'),'utf8'),privateKey=fs.readFileSync(process.env.DOMEX_RELEASE_KEY||path.join(desktop,'private/release-signing-private.pem'),'utf8');
+const data=Buffer.from(JSON.stringify(payload)),signature=crypto.sign(null,data,privateKey);
+if(!crypto.verify(null,data,publicKey,signature))throw Error('Release signing key does not match the pinned public key.');
+fs.writeFileSync(path.join(desktop,'release/standalone/stable.json'),JSON.stringify({payload,signature:signature.toString('base64')},null,2));
+console.log('Signed release manifest created for '+version+'. No signing key was included.');

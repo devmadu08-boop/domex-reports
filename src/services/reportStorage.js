@@ -21,7 +21,7 @@ const BACKUP_VERSION = 1;
 const MAX_UNDO_HISTORY = 5;
 const MAX_PERSISTED_HISTORY_CHARS = 1_200_000;
 const DEFAULT_COMPANY_NAME = "Domestic Express (pvt) ltd";
-const ADMIN_USER = { id: "system-admin", branchName: "madu", password: "2006", role: "superadmin", permissions: LEGACY_BRANCH_ACCESS, createdAt: "system" };
+const ADMIN_USER = { id: "system-admin", branchName: "madu", password: import.meta.env?.VITE_DESKTOP === 'true' ? '' : "2006", role: "superadmin", permissions: LEGACY_BRANCH_ACCESS, createdAt: "system" };
 const DATA_CHANGED_EVENT = "daily-courier-report-data-changed";
 let suppressChangeEvent = false;
 let suppressHistory = false;
