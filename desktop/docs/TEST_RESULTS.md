@@ -11,6 +11,8 @@
 - Electron 45.5.0 Windows x64 runtime verified against the official SHA-256 checksum. Electron Builder 26.18.0 generated the NSIS installer with the legacy-app migration guard.
 - Production desktop dependency audit: **0 vulnerabilities** at validation time.
 
+- NSIS installation into a custom directory passed. A private **1.0.0 → 1.0.1** upgrade fixture preserved the saved report objects exactly. Silent uninstall removed the application and retained the encrypted fixture profile. The 1.0.1 fixture is excluded from publication; the delivered version is 1.0.0.
+
 ## Practical limits
 
 Native file/print dialogs are intercepted by the automated tests to write to isolated output paths. Print rendering and invocation are verified; a physical printer and paper output were not exercised. Real Google account sign-in/approval requires an interactive user; the one-use PKCE protocol is covered by server fixtures. No production report was submitted or WhatsApp message sent by these tests.
