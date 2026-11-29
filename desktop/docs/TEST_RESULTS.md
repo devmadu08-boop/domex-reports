@@ -13,6 +13,11 @@
 
 - NSIS installation into a custom directory passed. A private **1.0.0 → 1.0.1** upgrade fixture preserved the saved report objects exactly. Silent uninstall removed the application and retained the encrypted fixture profile. The 1.0.1 fixture is excluded from publication; the delivered version is 1.0.0.
 
+- VPS deployment completed from commit `291e6f11994ba0dd563b21ba61916061640326f0`. The live server repeated all **91** regression tests, built the normal web frontend, passed health checks and preserved its pre-existing modified package lockfile. Saved WhatsApp groups matched across all four configuration files. Live desktop administrator verification, authoritative branch-account lookup/invalid-password rejection, and the public update manifest signature/installer hash/size passed.
+- All **8** existing meter rider records exactly matched the consistent pre-deployment SQLite backup; both databases were compared read-only.
+- A clean Chrome session verified the live website login fields and Google desktop handoff page without JavaScript errors; no real login or report submission was performed in that browser.
+- Rollback backup: `/var/backups/domex-report-bot/standalone-20261129T003513Z`; deployed web release: `/var/www/domex-ui-releases/standalone-20261129T003513Z`.
+
 ## Practical limits
 
 Native file/print dialogs are intercepted by the automated tests to write to isolated output paths. Print rendering and invocation are verified; a physical printer and paper output were not exercised. Real Google account sign-in/approval requires an interactive user; the one-use PKCE protocol is covered by server fixtures. No production report was submitted or WhatsApp message sent by these tests.
