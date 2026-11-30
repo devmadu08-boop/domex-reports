@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Banknote, Calculator, FileDown, Save, WalletCards } from "lucide-react";
+import { Banknote, Calculator, Save, WalletCards } from "lucide-react";
 import { addDataChangeListener, getAllReports, getReportByDate, saveReportType } from "../services/reportStorage.js";
-import { exportElementsAsLandscapePdf } from "../utils/exportReports.js";
+import { buildFinanceDocuments, buildInvoiceDocument } from "../utils/accountDocuments.js";
+import AccountDocument from "./AccountDocument.jsx";
+import AccountInvoiceStudio from "./AccountInvoiceStudio.jsx";
 import {
-  amount, banks, closingItems, countCash, denominations, hasCount, pettyCashForDate,
+  amount, banks, closingItems, countCash, denominations, hasCount, invoiceReceivables, pettyCashForDate,
   previousAccountState, riderCollections, round, settlementRows, shiftDate, sum,
 } from "../utils/cashAccount.js";
 import "./AccountCashDesk.css";
@@ -17,7 +19,7 @@ const validAmount = value => present(value) && Number.isFinite(Number(value)) &&
 const validCount = cash => hasCount(cash) && Object.entries(cash).every(([note, value]) =>
   !present(value) || (validAmount(value) && (note === "coins" || Number.isInteger(Number(value)))));
 const validRows = rows => (rows || []).every(row => row.name?.trim() && validAmount(row.amount));
-const views = [["overview", "Overview"], ["end", "Day End"], ["morning", "Morning Settlement"], ["petty", "Petty Cash"], ["pending", "Pending"], ["history", "History"]];
+const views = [["overview", "Overview"], ["end", "Day End"], ["morning", "Morning Settlement"], ["petty", "Petty Cash"], ["pending", "Pending"], ["invoices", "Invoices"], ["documents", "Reports"], ["history", "History"]];
 const isBank = row => Object.hasOwn(banks, row.kind);
 const kindLabel = row => banks[row.kind] || (row.kind === "customer" ? "Customer cash" : "Employee advance");
 
@@ -76,8 +78,8 @@ export default function AccountCashDesk({ date, branch, floatAmount, canOpenPett
   const [, setRevision] = useState(0);
   const [draft, setDraft] = useState(null);
   const [message, setMessage] = useState("");
-  const [printing, setPrinting] = useState(false);
-  const reportRef = useRef(null);
+  const [documentType, setDocumentType] = useState("pending");
+  const [invoicePreview, setInvoicePreview] = useState(null);
   useEffect(() => addDataChangeListener(() => setRevision(value => value + 1)), []);
   useEffect(() => {
     const refresh = () => setRevision(value => value + 1);
@@ -96,7 +98,9 @@ export default function AccountCashDesk({ date, branch, floatAmount, canOpenPett
   }));
   const completeRiders = riders.every(rider => validAmount(rider.actual));
   const riderDifference = completeRiders ? round(sum(riders, "actual") - sum(riders, "expected")) : null;
-  const pendingReceipts = round(sum(end.customers || []) + sum(end.advances || []));
+  const invoices = saved.invoices || [];
+  const invoiceItems = invoiceReceivables(date, invoices).map(row => ({ ...row, left: row.remaining }));
+  const pendingReceipts = round(sum(end.customers || []) + sum(end.advances || []) + sum(invoiceItems));
   const bankDue = round(Object.keys(banks).reduce((total, key) => total + amount(end.banks?.[key]), 0));
   const closingCash = countCash(end.cash);
   const settlements = morning.done && morning.settlementSnapshot
@@ -118,10 +122,20 @@ export default function AccountCashDesk({ date, branch, floatAmount, canOpenPett
   const pendingVouchers = floatSnapshot?.pendingTotal ?? pettySource.pendingTotal;
   const authorizedFloat = floatSnapshot?.floatAmount ?? amount(floatAmount);
   const floatBalance = round(countCash(petty.cash) + pendingVouchers + sum(petty.other || []) - authorizedFloat);
-  const outstanding = [
-    ...settlements.filter(row => row.left > 0).map(row => ({ ...row, due: row.heldNow ? shiftDate(row.due) : row.due })),
-    ...(end.done ? closingItems(date, end).map(row => ({ ...row, left: row.remaining })) : []),
-  ];
+  function outstandingAfter(rows, closing) {
+    return [
+      ...rows.filter(row => row.left > 0).map(row => ({ ...row, due: row.heldNow ? shiftDate(row.due) : row.due })),
+      ...(closing?.done ? closingItems(date, closing).map(row => ({ ...row, left: row.remaining })) : []),
+      ...invoiceItems,
+    ];
+  }
+  const outstanding = outstandingAfter(settlements, end);
+  const officialOutstanding = outstandingAfter(settlementRows(items, saved.morning?.done ? saved.morning.payments : [], date), saved.end);
+  const documents = buildFinanceDocuments({
+    date, end: saved.end || {}, morning: saved.morning || {}, petty: saved.petty || {},
+    outstanding: officialOutstanding, pettyFloat: { floatAmount, pendingTotal: pettySource.pendingTotal },
+  });
+  const invoiceIssueBlocked = reports.some(row => row.date > date && row.account?.morning?.done);
   const laterFinalized = reports.some(row => row.date > date && (row.account?.end?.done || row.account?.morning?.done));
 
   function change(section, patch) {
@@ -164,7 +178,7 @@ export default function AccountCashDesk({ date, branch, floatAmount, canOpenPett
       else if (riderDifference && !end.note?.trim()) error = "Explain the rider collection variance in the handover note.";
       patch = { riderSnapshot: riders, riderActual: [] };
     } else if (section === "morning") {
-      if (!previous || end.done) error = "Morning settlement requires an earlier finalized Day End and an open Day End for this date.";
+      if ((!previous && !items.length) || end.done) error = "Morning settlement requires an earlier closing or outstanding invoice and an open Day End for this date.";
       else if (!validCount(morning.opening) || !validCount(morning.closing)) error = "Complete both physical cash counts.";
       else if (!validRows(morning.expenses)) error = "Complete all expense entries.";
       else if ((morning.voucherIds || []).length !== paidVouchers.length) error = "Review vouchers that are unavailable or already recorded as paid.";
@@ -198,15 +212,22 @@ export default function AccountCashDesk({ date, branch, floatAmount, canOpenPett
     save({ ...record, [section]: { ...current, ...patch, done: false } });
   }
 
-  async function printReport() {
-    setPrinting(true);
-    try {
-      await exportElementsAsLandscapePdf([reportRef.current], "Account_" + view, date);
-    } catch (error) {
-      setMessage(error.message || "Could not export the account report.");
-    } finally {
-      setPrinting(false);
+  function openDocument(type) {
+    setDocumentType(type);
+    setInvoicePreview(null);
+    setView("documents");
+  }
+
+  function issueInvoice(invoice) {
+    if (invoiceIssueBlocked) { setMessage("An invoice cannot be added before a later finalized settlement."); return false; }
+    if (reports.some(row => row.account?.invoices?.some(item => item.reference.toLowerCase() === invoice.reference.toLowerCase()))) {
+      setMessage("That invoice number already exists for this branch.");
+      return false;
     }
+    if (!save({ ...record, invoices: [...invoices, invoice] })) return false;
+    setInvoicePreview({ invoice, issued: true });
+    setView("invoices");
+    return true;
   }
 
   const active = record[view] || {};
@@ -217,7 +238,7 @@ export default function AccountCashDesk({ date, branch, floatAmount, canOpenPett
 
   return <div className="account-desk">
     <nav className="account-tabs" aria-label="Account views">{views.map(([id, label]) =>
-      <button key={id} type="button" aria-pressed={view === id} onClick={() => { setView(id); setMessage(""); }}>{label}</button>)}</nav>
+      <button key={id} type="button" aria-pressed={view === id} onClick={() => { setView(id); setInvoicePreview(null); setMessage(""); }}>{label}</button>)}</nav>
     <div className="account-toolbar">
       <label className="account-field"><span>Account date</span><input type="date" value={date} onChange={event => { if (event.target.value) chooseDate(event.target.value); }} /></label>
       {editable && <span className="account-status">{active.done ? "Finalized" : "Draft"}</span>}
@@ -227,10 +248,11 @@ export default function AccountCashDesk({ date, branch, floatAmount, canOpenPett
         ? <button className="account-button" onClick={() => reopen(view)}>Reopen</button>
         : <button className="account-button primary" onClick={() => finalize(view)}>Finalize</button>)}
       {view === "end" && end.done && <button className="account-button" onClick={() => chooseDate(shiftDate(date))}>Next date</button>}
-      {view !== "history" && <button className="account-button" disabled={printing} onClick={printReport}><FileDown size={16} /> A4 PDF</button>}
+      {editable && documents[view] && <button className="account-button" onClick={() => openDocument(view)}>View finalized report</button>}
+      {view === "pending" && <button className="account-button" onClick={() => openDocument("pending")}>View pending cash report</button>}
     </div>
     {message && <p className="account-message" role="status">{message}</p>}
-    <div className="account-report" ref={reportRef}>
+    <div className="account-report">
       <header className="account-banner"><Banknote size={30} /><div><h2>{views.find(([id]) => id === view)?.[1]}</h2><p>DOMEX · {branch} · {date}</p></div></header>
 
       {view === "overview" && <>
@@ -256,7 +278,11 @@ export default function AccountCashDesk({ date, branch, floatAmount, canOpenPett
                 onChange={value => change("end", { bankRefs: { ...end.bankRefs, [key]: value } })} /></div>)}</div>
             <p className="account-total">Projected cash after deposits <strong>{money(round(closingCash + pendingReceipts - bankDue))}</strong></p>
           </Panel>
-          <EntryRows title="Pending customer cash" rows={end.customers} locked={end.done} onChange={customers => change("end", { customers })} />
+          <div className="account-invoice">
+            <EntryRows title="Pending customer cash" rows={end.customers} locked={end.done} onChange={customers => change("end", { customers })} />
+            {!!invoiceItems.length && <Panel title="From courier invoices"><p>{invoiceItems.length} invoices · {money(sum(invoiceItems))}</p>
+              <button className="account-button" onClick={() => setView("invoices")}>View invoices</button></Panel>}
+          </div>
           <EntryRows title="Employee advances" rows={end.advances} locked={end.done} onChange={advances => change("end", { advances })} />
         </div>
         <Panel title="Rider collection reconciliation">
@@ -332,6 +358,25 @@ export default function AccountCashDesk({ date, branch, floatAmount, canOpenPett
             <td>{money(row.left)}</td><td>{row.due < date ? "Overdue" : row.held || row.heldNow ? "Held" : row.due === date ? "Due today" : "Upcoming"}</td></tr>)}</Table>
           : <p className="account-muted">No outstanding items for this date.</p>}
       </Panel>}
+
+      {view === "invoices" && <>
+        <div hidden={Boolean(invoicePreview)}><AccountInvoiceStudio invoices={invoices} onIssue={issueInvoice}
+          onPreview={(invoice, issued) => setInvoicePreview({ invoice, issued })} issueBlocked={invoiceIssueBlocked} /></div>
+        {invoicePreview && <>
+          <button className="account-button" onClick={() => setInvoicePreview(null)}>Back to Invoice Studio</button>
+          <AccountDocument key={invoicePreview.invoice.id + String(invoicePreview.issued)} branch={branch} date={date}
+            doc={buildInvoiceDocument(invoicePreview.invoice, invoicePreview.issued)} canSend={invoicePreview.issued} />
+        </>}
+      </>}
+
+      {view === "documents" && <>
+        <label className="account-field"><span>Account report</span><select value={documents[documentType] ? documentType : "pending"}
+          onChange={event => setDocumentType(event.target.value)}>
+          {Object.entries(documents).map(([id, doc]) => <option key={id} value={id}>{doc.title}</option>)}
+        </select></label>
+        <AccountDocument key={documents[documentType] ? documentType : "pending"} branch={branch} date={date}
+          doc={documents[documentType] || documents.pending} />
+      </>}
 
       {view === "history" && <Panel title="Saved account dates">
         <Table headings={["Date", "Day End", "Morning", "Petty Cash"]}>{reports.filter(row => row.account).reverse().map(row =>

@@ -47,6 +47,19 @@ export function closingItems(date, end) {
   }));
 }
 
+export function invoiceReceivables(date, invoices) {
+  return (invoices || []).filter(invoice => amount(invoice.total) > 0).map(invoice => ({
+    id: date + ":invoice-" + invoice.id,
+    kind: "customer",
+    name: invoice.customer + " · " + invoice.reference,
+    origin: date,
+    due: shiftDate(date),
+    amount: invoice.total,
+    remaining: invoice.total,
+    held: false,
+  }));
+}
+
 export function settlementRows(items, payments, date) {
   return items.map(item => {
     const payment = (payments || []).find(row => row.id === item.id) || {};
@@ -66,7 +79,7 @@ export function previousAccountState(reports, date) {
   const usedVouchers = new Set();
   for (const report of reports) {
     if (report.date >= date) break;
-    const { end, morning } = report.account || {};
+    const { end, morning, invoices } = report.account || {};
     if (morning?.done) {
       for (const voucher of morning.paidVouchers || []) usedVouchers.add(voucher.id);
       items = settlementRows(items, morning.payments, report.date).filter(row => row.left > 0).map(row => ({
@@ -78,6 +91,7 @@ export function previousAccountState(reports, date) {
       previous = { date: report.date, cash: countCash(end.cash) };
       items.push(...closingItems(report.date, end));
     }
+    items.push(...invoiceReceivables(report.date, invoices));
   }
   return { previous, items, usedVouchers };
 }

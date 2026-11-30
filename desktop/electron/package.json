@@ -1,6 +1,6 @@
 {
   "name": "domex-daily-report-system",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "description": "DOMEX reports, meter and fuel workspace",
   "main": "application.cjs",
