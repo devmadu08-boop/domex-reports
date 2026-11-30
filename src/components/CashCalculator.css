@@ -50,4 +50,5 @@
   .cash-calculator-content { padding:.7rem; background:#ffe8d1d9; }
   .cash-calculator-note span { display:none; }
   .cash-calculator-row { padding-inline:.42rem; }
+  .cash-calculator-summary dl { display:block; }
 }
