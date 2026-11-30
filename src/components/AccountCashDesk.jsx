@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Banknote, FileDown, Save, WalletCards } from "lucide-react";
+import { Banknote, Calculator, FileDown, Save, WalletCards } from "lucide-react";
 import { addDataChangeListener, getAllReports, getReportByDate, saveReportType } from "../services/reportStorage.js";
 import { exportElementsAsLandscapePdf } from "../utils/exportReports.js";
 import {
@@ -7,6 +7,7 @@ import {
   previousAccountState, riderCollections, round, settlementRows, shiftDate, sum,
 } from "../utils/cashAccount.js";
 import "./AccountCashDesk.css";
+import CashCalculator from "./CashCalculator.jsx";
 
 const money = value => value == null ? "—" : new Intl.NumberFormat("en-LK", {
   style: "currency", currency: "LKR", minimumFractionDigits: 2,
@@ -37,10 +38,20 @@ function Metrics({ items }) {
 }
 
 function CashCount({ title, cash = {}, onChange, locked }) {
+  const [calculatorOpen, setCalculatorOpen] = useState(false);
+  const launch = useRef(null);
+  function closeCalculator() {
+    setCalculatorOpen(false);
+    requestAnimationFrame(() => launch.current?.focus());
+  }
   return <Panel title={title}><div className="account-fields">{denominations.map(note =>
     <Field key={note} label={note === "coins" ? "Coins (LKR)" : note + " × notes"} integer={note !== "coins"}
       value={cash[note]} disabled={locked} onChange={value => onChange({ ...cash, [note]: value })} />
-  )}</div><p className="account-total">Counted cash <strong>{hasCount(cash) ? money(countCash(cash)) : "—"}</strong></p></Panel>;
+  )}</div><p className="account-total">Counted cash <strong>{hasCount(cash) ? money(countCash(cash)) : "—"}</strong></p>
+    {!locked && <button ref={launch} type="button" className="account-button cash-calculator-launch"
+      data-html2canvas-ignore="true" onClick={() => setCalculatorOpen(true)}><Calculator size={16} /> Open cash calculator</button>}
+    {!locked && calculatorOpen && <CashCalculator title={title} cash={cash} onApply={onChange} onClose={closeCalculator} />}
+  </Panel>;
 }
 
 function EntryRows({ title, rows = [], onChange, locked }) {

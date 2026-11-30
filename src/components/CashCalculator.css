@@ -1,0 +1,53 @@
+.cash-calculator {
+  --account-line:#ead8c7;
+  --account-accent:#85182b;
+  position:fixed; inset:0; margin:auto;
+  width:min(1100px,calc(100% - 2rem)); max-height:calc(100dvh - 2rem);
+  padding:0; overflow:auto; color:#352027; border:1px solid #dfac73;
+  border-radius:23px; background:#ffe4c1 url("./cash-calculator-background.png") left center / 100% 100% no-repeat;
+  box-shadow:0 22px 70px #28091673;
+}
+.cash-calculator::backdrop { background:#260912a8; }
+.cash-calculator-content { padding:clamp(.85rem,2vw,1.6rem); padding-left:27%; position:relative; }
+.cash-calculator-header { display:flex; gap:.8rem; align-items:center; margin-bottom:1rem; padding-right:2.6rem; color:#6c1224; }
+.cash-calculator-header > svg { flex:none; width:2rem; height:2rem; }
+.cash-calculator-header h2 { font-size:clamp(1.3rem,2.5vw,2rem); font-weight:850; line-height:1.1; }
+.cash-calculator-header p { margin-top:.25rem; font-weight:650; }
+.cash-calculator-close { position:absolute; top:.85rem; right:.85rem; display:grid; place-items:center; width:2.1rem; height:2.1rem; border-radius:50%; color:white; background:#711b2c; }
+.cash-calculator-body { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(0,1fr); gap:.85rem; align-items:start; }
+.cash-calculator-table,.cash-calculator-summary { background:#fff8ecf5; border:1px solid #bf925c64; border-radius:1rem; overflow:hidden; }
+.cash-calculator-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,.9fr); gap:.35rem; align-items:center; padding:.33rem .55rem; border-bottom:1px solid #e9d8c3; font-size:.85rem; }
+.cash-calculator-row:last-child { border-bottom:0; }
+.cash-calculator-columns { color:#fff7de; background:#711b2c; font-weight:750; padding-block:.55rem; }
+.cash-calculator-columns :last-child,.cash-calculator-amount { text-align:right; }
+.cash-calculator-note { display:flex; align-items:center; gap:.38rem; font-weight:750; line-height:1.15; }
+.cash-calculator-note span { display:grid; place-items:center; flex:none; color:white; width:1.55rem; height:1.28rem; border-radius:.24rem; }
+.cash-calculator-step { display:grid; grid-template-columns:1.45rem minmax(0,1fr) 1.45rem; align-items:stretch; border:1px solid #dbc4ac; border-radius:.45rem; background:white; }
+.cash-calculator-step button { color:#7b1327; font-weight:850; background:#fbf0e3; border-radius:.4rem; min-height:1.85rem; }
+.cash-calculator-step input { min-width:0; width:100%; padding-inline:.12rem; text-align:center; color:#351522; appearance:textfield; font-variant-numeric:tabular-nums; }
+.cash-calculator-step input::-webkit-inner-spin-button,.cash-calculator-step input::-webkit-outer-spin-button { appearance:none; margin:0; }
+.cash-calculator-step input[aria-invalid=true] { background:#ffdcd8; }
+.cash-calculator-amount { font-weight:750; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.cash-calculator-summary { padding:.85rem; }
+.cash-calculator-total { display:grid; gap:.35rem; padding:.8rem; border-radius:.65rem; color:#fff3d7; background:#76192c; }
+.cash-calculator-total span { font-weight:700; }
+.cash-calculator-total output { font-size:clamp(1.15rem,2vw,1.7rem); font-weight:850; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.cash-calculator-summary dl { margin:.65rem 0; }
+.cash-calculator-summary dl div { display:flex; justify-content:space-between; gap:.4rem; padding:.4rem 0; border-bottom:1px solid #e9d8c3; }
+.cash-calculator-summary dd { font-weight:750; text-align:right; overflow-wrap:anywhere; }
+.cash-calculator-summary p { color:#98172e; margin:.5rem 0; font-size:.85rem; }
+.cash-calculator-actions { display:flex; gap:.45rem; flex-wrap:wrap; }
+.cash-calculator-launch { margin-top:.45rem; }
+@media (max-width: 860px) {
+  .cash-calculator { background-size:cover; }
+  .cash-calculator-content { padding-left:22%; }
+  .cash-calculator-body { grid-template-columns:minmax(0,1fr); }
+  .cash-calculator-summary dl { display:flex; gap:1rem; flex-wrap:wrap; }
+  .cash-calculator-summary dl div { flex:1 1 8rem; }
+}
+@media (max-width: 520px) {
+  .cash-calculator { width:calc(100% - .75rem); max-height:calc(100dvh - .75rem); background-position:34% center; }
+  .cash-calculator-content { padding:.7rem; background:#ffe8d1d9; }
+  .cash-calculator-note span { display:none; }
+  .cash-calculator-row { padding-inline:.42rem; }
+}
