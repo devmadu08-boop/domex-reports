@@ -31,3 +31,12 @@
 .account-table small { display:block; }
 .account-voucher { display:flex; gap:.55rem; align-items:center; margin:.5rem 0; }
 .account-message { background:#fff4db; color:#6c3c16; padding:.6rem .8rem; border-radius:.65rem; margin:.6rem 0; }
+.account-desk { display:grid; gap:1rem; }
+.account-desk > .account-tabs { margin:0; padding:.65rem; border:1px solid #e9ddd2; border-radius:1rem; background:#fffbf5; }
+.account-desk > .account-toolbar { margin:0; padding:.55rem .8rem; border:1px solid #e9ddd2; border-radius:.85rem; background:#fff; justify-content:flex-start; }
+.account-desk > .account-toolbar .account-field { margin:0 auto 0 0; }
+.account-overview-actions { display:flex; flex-wrap:wrap; gap:.65rem; }
+.account-button.danger { color:#a1232a; border-color:#efd7d7; background:#fff6f5; }
+.account-deposit-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.25rem .6rem; align-items:end; margin:.7rem 0; padding:.55rem; border:1px solid #eadacb; border-radius:.6rem; }
+.account-deposit-row button { justify-self:end; }
+@media (max-width:460px) { .account-desk > .account-toolbar .account-field { flex-basis:100%; } }

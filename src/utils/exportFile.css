@@ -1,0 +1,8 @@
+.export-open-dialog { position:fixed; inset:0; margin:auto; width:min(480px,calc(100% - 1.5rem)); max-height:90dvh; overflow:auto; padding:1.2rem; border-radius:1rem; border:1px solid #eed9ce; background:#fffaf5; color:#291a23; }
+.export-open-dialog::backdrop { background:#291422a6; }
+.export-open-dialog h2 { font-size:1.15rem; font-weight:800; color:#80182c; }
+.export-open-dialog p { margin:.5rem 0; }
+.export-open-file { display:flex; gap:.65rem; align-items:center; padding:.5rem 0; border-bottom:1px solid #efded6; }
+.export-open-file span { flex:1; overflow-wrap:anywhere; min-width:0; }
+.export-open-dialog a,.export-open-dialog button { padding:.4rem .6rem; border:1px solid #e7cabe; border-radius:.45rem; color:#80182c; font-weight:750; background:#fff; }
+.export-open-dialog button { margin-top:.7rem; }

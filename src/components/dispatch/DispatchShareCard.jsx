@@ -1,3 +1,4 @@
+import { exportFile } from "../../utils/exportFile.js";
 import { useRef, useState, useEffect } from "react";
 import { Download, Copy, Check, Share2 } from "lucide-react";
 import html2canvas from "html2canvas";
@@ -114,10 +115,7 @@ export default function DispatchShareCard({
       });
 
       const dataUrl = canvas.toDataURL("image/png");
-      const link = document.createElement("a");
-      link.download = `DOMEX_Regional_Dispatch_${date}.png`;
-      link.href = dataUrl;
-      link.click();
+      exportFile(dataUrl, `DOMEX_Regional_Dispatch_${date}.png`);
     } catch (err) {
       console.error("Export error:", err);
       alert("Failed to export image: " + (err.message || String(err)));
@@ -251,7 +249,7 @@ export default function DispatchShareCard({
                   >
                     <div style={{ display: "flex", alignItems: "flex-start", gap: "12px", flex: 1, minWidth: 0 }}>
                       <img
-                        src="/report-assets/domex-logo-new.jpg"
+                        src="/report-assets/domex-logo.png"
                         alt="DOMEX"
                         style={{
                           height: "48px",

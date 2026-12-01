@@ -308,7 +308,7 @@ export default function ReceiptGenerator({ session }) {
                     <p style={{ margin: "0 0 3px 0", fontSize: "11px", color: "#000" }}>recovery@domex.lk</p>
                   </div>
                   <div>
-                    <img src="/report-assets/domex-logo-new.jpg" alt="DOMEX Logo" style={{ width: "160px", objectFit: "contain", borderRadius: "10px" }} />
+                    <img src="/report-assets/domex-logo.png" alt="DOMEX Logo" style={{ width: "160px", objectFit: "contain", borderRadius: "10px" }} />
                   </div>
                 </div>
 

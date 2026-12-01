@@ -1,3 +1,4 @@
+import { exportFile } from "../utils/exportFile.js";
 import { useMemo, useRef, useState } from "react";
 import { CalendarDays, Download, FileDown, FileSpreadsheet, Filter, Search } from "lucide-react";
 import { getAllReports } from "../services/reportStorage.js";
@@ -60,14 +61,7 @@ export default function AllInOneReports({ companyName = "Domestic Express (pvt) 
 
     const html = createExcelWorkbook({ companyName, branchName, range, sections, summary });
     const blob = new Blob([html], { type: "application/vnd.ms-excel;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `All_In_One_${range.fileLabel}_Report.xls`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    exportFile(blob, `All_In_One_${range.fileLabel}_Report.xls`);
     setStatus("Excel report exported successfully.");
   }
 
@@ -216,6 +210,7 @@ function ReportHeader({ companyName, branchName, range, pageNumber, pageCount })
   return (
     <header className="all-report-header">
       <div>
+        <img src="/report-assets/domex-logo.png" alt="DOMEX" style={{ width: 120, marginBottom: 4 }} />
         <h2>{companyName}</h2>
         <p>Branch: {branchName || "All Branch Data"}</p>
       </div>

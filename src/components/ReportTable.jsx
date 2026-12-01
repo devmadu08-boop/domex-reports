@@ -7,7 +7,7 @@ export function CourierPerformanceReport({ selectedDate, rows, reportRef, compan
   return (
     <div ref={reportRef} className="report-paper w-full min-w-[820px]">
       <BrandedReportHeader branchName={branchName} companyName={companyName} accent="Courier" title="Performance Report" date={selectedDate} />
-      <div className="report-print-only">
+      <div className="report-print-only"><img src="/report-assets/domex-logo.png" alt="DOMEX" style={{ width: 120, margin: "0 auto 6px" }} />
         <p className="report-company">{companyName}</p>
         <h2 className="report-title text-2xl">Branch Courier Performance Report</h2>
         {branchName && <p className="report-branch">Branch: {branchName}</p>}
@@ -54,7 +54,7 @@ export function OperationReport({ selectedDate, operation, reportRef, companyNam
   return (
     <div ref={reportRef} className="report-paper w-full min-w-[820px]">
       <BrandedReportHeader branchName={branchName} companyName={companyName} accent="Operation" title="Report" date={selectedDate} />
-      <div className="report-print-only">
+      <div className="report-print-only"><img src="/report-assets/domex-logo.png" alt="DOMEX" style={{ width: 120, margin: "0 auto 6px" }} />
         <p className="report-company">{companyName}</p>
         <h2 className="report-title text-2xl">Operation Report</h2>
         {branchName && <p className="report-branch">Branch: {branchName}</p>}

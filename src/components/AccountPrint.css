@@ -3,7 +3,7 @@ html,body { margin:0; color:#000; background:#fff; font:11pt/1.35 Arial,sans-ser
 .finance-page { break-after:page; }
 .finance-page:last-child { break-after:auto; }
 .finance-heading { display:flex; align-items:center; gap:12px; padding:8px 0; border-block:2px solid black; }
-.finance-logo { font-size:20pt; font-weight:900; font-style:italic; }
+.finance-logo { width:33mm; height:auto; filter:grayscale(1); }
 .finance-heading h2 { margin:0; font-size:17pt; }
 .finance-heading span,.finance-date,footer { font-size:9pt; }
 .finance-date { margin-left:auto; text-align:right; flex:none; }

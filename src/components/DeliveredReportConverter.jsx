@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CloudDownload, FileDown, Image, Plus, RotateCcw, Trash2, Upload } from "lucide-react";
 import { todayIso } from "../utils/date.js";
-import { captureElementAsPngDataUrl, exportElementsAsPng, exportElementsAsPortraitPdf, printReportImages } from "../utils/exportReports.js";
-import { deleteDeliveredReport, getAllDeliveredRiderNames, getDeliveredReport, getDeliveredRiderNames, getReportByDate, getSettings, saveCourierName, saveDeliveredReport as saveDeliveredReportByRider, saveReportType, saveRescheduleRows, saveSettings } from "../services/reportStorage.js";
+import { openDeliveredPdf, saveDeliveredPdf } from "../utils/deliveredArchive.js";
+import { buildPortraitPdf, captureElementAsPngDataUrl, exportElementsAsPng, exportElementsAsPortraitPdf, printReportImages } from "../utils/exportReports.js";
+import { deleteDeliveredReport, getActiveBranch, getAllDeliveredRiderNames, getDeliveredReport, getDeliveredRiderNames, getReportByDate, getSettings, saveCourierName, saveDeliveredReport as saveDeliveredReportByRider, saveReportType, saveRescheduleRows, saveSettings } from "../services/reportStorage.js";
 import { getCurrentWhatsAppAccountKey, sendConvertReportToWhatsApp, sendReportToWhatsAppRecipient, sendTextToWhatsAppRecipient } from "../services/whatsappApi.js";
 import { fetchDomexDeliveredCsv } from "../services/domexAutomationApi.js";
 import { getIncludedDeliveredEntries, isSpecialTrackingNo, parseDeliveredMoney as parseMoney, totalDeliveredCash } from "../utils/deliveredCash.js";
@@ -57,6 +58,8 @@ export default function DeliveredReportConverter({ onSaved, companyName = "Domes
   const [reconciliation, setReconciliation] = useState(null);
   const [pickupCount, setPickupCount] = useState("");
   const [reportsGenerated, setReportsGenerated] = useState(false);
+  const [archiveRequest, setArchiveRequest] = useState(null);
+  const [archiving, setArchiving] = useState(false);
   const [reconciliationStatus, setReconciliationStatus] = useState("");
   const [reminderSending, setReminderSending] = useState(false);
   const [smartLoading, setSmartLoading] = useState(false);
@@ -407,6 +410,27 @@ export default function DeliveredReportConverter({ onSaved, companyName = "Domes
     setReconciliationStatus("");
   }
 
+  const archiveMeta = () => ({ branch: getActiveBranch() || branchName || defaultBranchName || "DOMEX", rider: riderName, date: reportDate });
+
+  useEffect(() => {
+    if (!archiveRequest || !reportsGenerated) return;
+    const pages = reportPageRefs.current.filter(Boolean);
+    setArchiveRequest(null);
+    if (!pages.length) {
+      setArchiving(false);
+      setExportStatus("PDF preview is unavailable. Use Export PDF to try again.");
+      return;
+    }
+    void buildPortraitPdf(pages, { variant: "monochrome" }).then(({ blob, imageDataUrls }) => {
+      // Printing can start while the archive writes in the background.
+      const archive = saveDeliveredPdf(archiveRequest, blob);
+      try { printReportImages(imageDataUrls); } catch (error) { console.warn("Delivered print preview:", error.message); }
+      return archive;
+    }).then(({ filename }) => setExportStatus("Archived locally: " + filename))
+      .catch(error => setExportStatus("The report was saved. PDF archive could not complete: " + error.message))
+      .finally(() => setArchiving(false));
+  }, [archiveRequest, reportsGenerated]);
+
   function saveDeliveredReport() {
     if (!riderName.trim()) {
       alert("Please enter or upload Rider Name before saving.");
@@ -427,6 +451,9 @@ export default function DeliveredReportConverter({ onSaved, companyName = "Domes
     persistDeliveredData(reconciliation, { sourceFiles: sources });
     const courierRows = upsertCourierPerformanceRow();
     setReportsGenerated(true);
+    setArchiving(true);
+    setArchiveRequest(archiveMeta());
+    setExportStatus("Preparing the PDF archive and print preview…");
     setSavedRiderNames(getDeliveredRiderNames(reportDate));
     setReconciliationStatus("Delivered Report and Courier Performance Report generated and saved successfully.");
     onSaved?.({ date: reportDate, courierRows, riderName, message: "Delivered and Courier Performance reports saved successfully." });
@@ -699,7 +726,9 @@ export default function DeliveredReportConverter({ onSaved, companyName = "Domes
 
   async function handlePdfExport() {
     const pageElements = reportPageRefs.current.filter(Boolean);
-    return exportElementsAsPortraitPdf(pageElements, "Delivered_Collection_Report", reportDate, { variant: "monochrome" });
+    const exported = await exportElementsAsPortraitPdf(pageElements, "Delivered_" + riderName.replace(/[^\p{L}\p{N}-]+/gu, "_"), reportDate, { variant: "monochrome" });
+    void saveDeliveredPdf(archiveMeta(), exported.blob).catch(error => setExportStatus("PDF exported. Local archive failed: " + error.message));
+    return exported;
   }
 
   function openExportPrompt(type) {
@@ -746,6 +775,7 @@ export default function DeliveredReportConverter({ onSaved, companyName = "Domes
       if (prompt.type === "pdf") {
         const exported = await handlePdfExport();
         imageDataUrls = exported.imageDataUrls;
+        printReportImages(imageDataUrls);
       } else {
         await exportElementsAsPng(reportPageRefs.current.filter(Boolean), "Delivered_Collection_Report", reportDate, { variant: "monochrome" });
 
@@ -773,7 +803,7 @@ export default function DeliveredReportConverter({ onSaved, companyName = "Domes
             : "Report exported. WhatsApp messages are in your Outbox and will send in the background.");
         });
       }
-      if (prompt.type === "pdf") printReportImages(imageDataUrls);
+
     } catch (error) {
       setExportStatus(error.message || "Export failed.");
     } finally {
@@ -883,7 +913,7 @@ export default function DeliveredReportConverter({ onSaved, companyName = "Domes
             <button
               type="button"
               onClick={saveDeliveredReport}
-              disabled={!canGenerateReports}
+              disabled={!canGenerateReports || archiving}
               className="primary-action primary-action-green mt-4 min-h-14 w-full disabled:cursor-not-allowed disabled:opacity-45"
             >
               <Upload className="h-5 w-5" />
@@ -1072,6 +1102,8 @@ export default function DeliveredReportConverter({ onSaved, companyName = "Domes
         )}
       </div>
 
+      {riderName.trim() && <button type="button" className="primary-action self-start" disabled={archiving}
+        onClick={() => void openDeliveredPdf(archiveMeta()).catch(error => setExportStatus(error.message))}>Open archived PDF</button>}
       {exportStatus ? <p className="delivered-export-status" role="status">{exportStatus}</p> : null}
 
       {canFinalizeReport ? <div className="delivered-preview-options"><span>Report preview</span><button type="button" aria-pressed={previewMode === "color"} onClick={() => setPreviewMode("color")}>Color · WhatsApp</button><button type="button" aria-pressed={previewMode === "monochrome"} onClick={() => setPreviewMode("monochrome")}>B&W · Download / Print</button><small>20 rows per A4 page. Blank lines do not add deliveries.</small></div> : null}

@@ -1,4 +1,4 @@
-import { amount, countCash, denominations, round, sum } from "./cashAccount.js";
+import { amount, banks, countCash, denominations, depositRows, round, settlementDate, sum } from "./cashAccount.js";
 
 const currency = new Intl.NumberFormat("en-LK", { style: "currency", currency: "LKR" });
 export const formatFinanceMoney = value => value == null ? "—" : currency.format(amount(value));
@@ -24,7 +24,7 @@ export function buildInvoiceDocument(invoice, issued) {
   };
 }
 
-export function buildFinanceDocuments({ date, end, morning, petty, outstanding, pettyFloat }) {
+export function buildFinanceDocuments({ date, end, morning, sameDayMorning, petty, outstanding, pettyFloat }) {
   const result = {};
   if (end.done) {
     const riders = end.riderSnapshot || [];
@@ -35,28 +35,27 @@ export function buildFinanceDocuments({ date, end, morning, petty, outstanding, 
       tables: [table("Rider collection reconciliation", ["Rider", "Expected", "Actual", "Variance"],
         riders.map(row => [row.name, m(row.expected), m(row.actual), m(round(amount(row.actual) - amount(row.expected)))])),
       cashTable("Physical closing count", end.cash),
-      table("Next day deposits", ["Report", "Reference", "Amount"], [
-        ["Cash Report", end.bankRefs?.cash, m(end.banks?.cash)], ["E-com Report", end.bankRefs?.ecom, m(end.banks?.ecom)],
-        ["Registration", end.bankRefs?.registration, m(end.banks?.registration)],
-      ]),
+      table("Bank deposits · " + settlementDate(date, end), ["Report type", "Reference", "Amount"],
+        depositRows(end).map(row => [banks[row.kind], row.name, m(row.amount)])),
       namedRows("Manual pending customer cash", end.customers), namedRows("Employee advances", end.advances)],
       note: end.note,
     };
   }
-  if (morning.done) {
-    const rows = morning.settlementSnapshot || [];
+  for (const [key, phase] of [["morning", morning], ["sameDayMorning", sameDayMorning]]) {
+    if (!phase?.done) continue;
+    const rows = phase.settlementSnapshot || [];
     const received = sum(rows.filter(row => !row.isBank), "paidNow");
     const banked = sum(rows.filter(row => row.isBank), "paidNow");
-    const expected = round(countCash(morning.opening) + received - banked - sum(morning.paidVouchers || []) - sum(morning.expenses || []));
-    result.morning = {
-      title: "Morning Cash Settlement", status: "Finalized",
-      metrics: metrics([["Opening cash", countCash(morning.opening)], ["Expected cash", expected],
-        ["Final recount", countCash(morning.closing)], ["Variance", round(countCash(morning.closing) - expected)]]),
+    const expected = round(countCash(phase.opening) + received - banked - sum(phase.paidVouchers || []) - sum(phase.expenses || []));
+    result[key] = {
+      title: key === "sameDayMorning" ? "Same-day Closing Settlement" : "Morning Cash Settlement", status: "Finalized",
+      metrics: metrics([["Opening cash", countCash(phase.opening)], ["Expected cash", expected],
+        ["Final recount", countCash(phase.closing)], ["Variance", round(countCash(phase.closing) - expected)]]),
       tables: [table("Receipts and deposits", ["Reference", "Settled", "Remaining", "Bank slip / note"],
         rows.map(row => [row.name, m(row.paidNow), m(row.left), row.payment?.ref])),
-      namedRows("Petty cash vouchers paid", morning.paidVouchers), namedRows("Other expenses", morning.expenses),
-      cashTable("Opening recount", morning.opening), cashTable("Final recount", morning.closing)],
-      note: morning.note,
+      namedRows("Petty cash vouchers paid", phase.paidVouchers), namedRows("Other expenses", phase.expenses),
+      cashTable("Opening recount", phase.opening), cashTable("Final recount", phase.closing)],
+      note: phase.note,
     };
   }
   if (petty.done) {
@@ -78,7 +77,7 @@ export function buildFinanceDocuments({ date, end, morning, petty, outstanding, 
       outstanding.map(row => [row.name, types[row.kind], row.origin, row.due, m(row.left),
         row.due < date ? "Overdue" : row.held || row.heldNow ? "Held" : row.due === date ? "Due today" : "Upcoming"]))],
   };
-  const finalized = [result.end, result.morning, result.petty].filter(Boolean);
+  const finalized = [result.end, result.morning, result.sameDayMorning, result.petty].filter(Boolean);
   if (finalized.length) {
     result.finalized = {
       title: "All Finalized Account Reports", status: "Finalized",

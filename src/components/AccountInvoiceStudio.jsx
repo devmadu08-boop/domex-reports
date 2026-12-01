@@ -11,7 +11,7 @@ function Input({ label, value, change, type = "text", step = "0.01" }) {
   </label>;
 }
 
-export default function AccountInvoiceStudio({ invoices, onIssue, onPreview, issueBlocked }) {
+export default function AccountInvoiceStudio({ invoices, onIssue, onPreview, onDelete, issueBlocked }) {
   const blank = () => ({ id: crypto.randomUUID(), customer: "", reference: "", phone: "",
     rates: { base: "400", baseKg: "1", extra: "100" }, parcels: [] });
   const [invoice, setInvoice] = useState(blank);
@@ -96,7 +96,7 @@ export default function AccountInvoiceStudio({ invoices, onIssue, onPreview, iss
     <section className="glass-panel account-panel"><h3>Issued invoices for this date</h3>
       {invoices.length ? <div className="account-table"><table><thead><tr><th>Invoice</th><th>Customer</th><th>Total</th><th>Document</th></tr></thead>
         <tbody>{invoices.map(row => <tr key={row.id}><td>{row.reference}</td><td>{row.customer}</td><td>{money.format(row.total)}</td>
-          <td><button className="account-button" onClick={() => onPreview(row, true)}>View invoice</button></td></tr>)}</tbody></table></div>
+          <td><button className="account-button" onClick={() => onPreview(row, true)}>View invoice</button> <button className="account-button danger" onClick={() => onDelete(row.id)}>Delete invoice</button></td></tr>)}</tbody></table></div>
         : <p className="account-muted">No issued invoices for this date.</p>}
     </section>
   </div>;

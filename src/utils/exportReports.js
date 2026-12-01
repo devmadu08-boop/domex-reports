@@ -1,8 +1,11 @@
 import { captureNativeReport } from "./captureNativeReport.js";
 import jsPDF from "jspdf";
+import { exportFile, exportFiles } from "./exportFile.js";
 import {reportCsv} from '../../shared/desktopCsv.js';
 
-export function exportCsv(rows,name){const url=URL.createObjectURL(new Blob([reportCsv(rows)],{type:'text/csv;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download=name+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),10000);}
+export function exportCsv(rows, name) {
+  exportFile(new Blob([reportCsv(rows)], { type: "text/csv;charset=utf-8" }), name + ".csv");
+}
 
 const scale = 3;
 
@@ -77,10 +80,7 @@ export async function captureElementAsPngDataUrl(element, options = {}) {
 
 export async function exportElementAsPng(element, reportName, date) {
   const canvas = await captureElement(element);
-  const link = document.createElement("a");
-  link.download = `${safeFileName(reportName)}_${date}.png`;
-  link.href = canvas.toDataURL("image/png", 1);
-  link.click();
+  exportFile(canvas.toDataURL("image/png", 1), `${safeFileName(reportName)}_${date}.png`);
 }
 
 export async function exportElementsAsPng(elements, reportName, date, options = {}) {
@@ -89,14 +89,13 @@ export async function exportElementsAsPng(elements, reportName, date, options = 
     throw new Error("Report area is not available for export.");
   }
 
+  const files = [];
   for (let index = 0; index < pageElements.length; index += 1) {
     const canvas = await captureElement(pageElements[index], options);
-    const link = document.createElement("a");
     const pageSuffix = pageElements.length > 1 ? `_Page_${index + 1}` : "";
-    link.download = `${safeFileName(reportName)}_${date}${pageSuffix}.png`;
-    link.href = canvas.toDataURL("image/png", 1);
-    link.click();
+    files.push({ filename: `${safeFileName(reportName)}_${date}${pageSuffix}.png`, data: canvas.toDataURL("image/png", 1) });
   }
+  exportFiles(files);
 
   return { pageCount: pageElements.length };
 }
@@ -105,14 +104,14 @@ export async function exportElementAsPdf(element, reportName, date, orientation 
   const canvas = await captureElement(element);
   const pdf = new jsPDF({ orientation, unit: "mm", format: "a4" });
   addCanvasToPdfPage(pdf, canvas);
-  pdf.save(`${safeFileName(reportName)}_${date}.pdf`);
+  exportFile(pdf.output("blob"), `${safeFileName(reportName)}_${date}.pdf`);
 }
 
 export async function exportElementAsPortraitPdf(element, reportName, date) {
   return exportElementAsPdf(element, reportName, date, "portrait");
 }
 
-export async function exportElementsAsPortraitPdf(elements, reportName, date, options = {}) {
+export async function buildPortraitPdf(elements, options = {}) {
   const pageElements = elements.filter(Boolean);
   if (!pageElements.length) {
     throw new Error("Report area is not available for export.");
@@ -128,8 +127,13 @@ export async function exportElementsAsPortraitPdf(elements, reportName, date, op
     addCanvasToPdfPage(pdf, canvas, options);
   }
 
-  pdf.save(`${safeFileName(reportName)}_${date}.pdf`);
-  return { pageCount: pageElements.length, imageDataUrls };
+  return { pageCount: pageElements.length, imageDataUrls, blob: pdf.output("blob") };
+}
+
+export async function exportElementsAsPortraitPdf(elements, reportName, date, options = {}) {
+  const result = await buildPortraitPdf(elements, options);
+  exportFile(result.blob, `${safeFileName(reportName)}_${date}.pdf`);
+  return result;
 }
 
 export async function exportElementsAsLandscapePdf(elements, reportName, date, options = {}) {
@@ -141,7 +145,7 @@ export async function exportElementsAsLandscapePdf(elements, reportName, date, o
     if (index > 0) pdf.addPage("a4", "landscape");
     addCanvasToPdfPage(pdf, canvas, options);
   }
-  pdf.save(`${safeFileName(reportName)}_${date}.pdf`);
+  exportFile(pdf.output("blob"), `${safeFileName(reportName)}_${date}.pdf`);
   return { pageCount: pageElements.length };
 }
 
@@ -154,7 +158,7 @@ export async function exportBothAsPdf(reports, date) {
     addCanvasToPdfPage(pdf, canvas);
   }
 
-  pdf.save(`Daily_Courier_Reports_${date}.pdf`);
+  exportFile(pdf.output("blob"), `Daily_Courier_Reports_${date}.pdf`);
 }
 
 function addCanvasToPdfPage(pdf, canvas, options = {}) {

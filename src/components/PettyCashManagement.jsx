@@ -1,6 +1,6 @@
 import { AlertTriangle, CheckCircle2, Clock3, Download, FileDown, Pencil, Plus, RotateCcw, Save, Trash2, Upload, WalletCards, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { deleteReportType, getAllReports, getReportByDate, saveReportType } from "../services/reportStorage.js";
+import { clearSavedPettyCashReports, deleteReportType, getAllReports, getReportByDate, saveReportType } from "../services/reportStorage.js";
 import { exportElementsAsLandscapePdf, exportElementsAsPng } from "../utils/exportReports.js";
 import { applyPettyCashEmployeeMappings, amountToWords, calculatePettyCashFloat, emptyPettyCashEntry, formatPettyCashDate, getPettyCashPageLayout, getPettyCashPendingAgeDays, getPettyCashVoucherKey, mergePettyCashFloatEntries, paginatePettyCashEntries, parsePettyCashCsv } from "../utils/pettyCash.js";
 
@@ -66,6 +66,20 @@ export default function PettyCashManagement({ selectedDate, branchName = "Midden
       setEntries(mergePettyCashFloatEntries(mapped, ledgerEntries)); setReportBranch(parsed.branchName || branchName || "Middeniya");
       setMessage(`${parsed.entries.length} voucher row${parsed.entries.length === 1 ? "" : "s"} imported successfully.`);
     } catch (error) { setMessage(error.message || "Petty Cash CSV import failed."); } finally { setBusy(false); }
+  }
+
+  function clearPettyCash() {
+    const dates = getAllReports().filter(row => row.pettyCash).length;
+    if (!window.confirm("Clear all Petty Cash vouchers for this branch across " + dates + " saved dates? The authorized float is retained.")) return;
+    try {
+      clearSavedPettyCashReports();
+      setEntries([]);
+      setEditing(null);
+      setPreparedBy("");
+      setAuthorizedBy("");
+      setLedgerRevision(value => value + 1);
+      setMessage("Petty Cash vouchers cleared for this branch.");
+    } catch (error) { setMessage(error.message || "Could not clear Petty Cash."); }
   }
 
   function saveReport() {
@@ -174,7 +188,7 @@ export default function PettyCashManagement({ selectedDate, branchName = "Midden
 
   return <section className="petty-cash-section grid min-w-0 gap-5">
     <div className="glass-panel petty-cash-workspace p-4 md:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-4"><div className="flex items-center gap-3"><span className="grid h-12 w-12 place-items-center rounded-2xl bg-emerald-100 text-emerald-700 shadow-inner"><WalletCards className="h-6 w-6" /></span><div><h2 className="text-xl font-black text-[#101233]">Petty Cash Management</h2><p className="text-sm font-semibold text-[#6f6597]">Import vouchers, review details, and create the official A4 landscape summary.</p></div></div><div className="flex flex-wrap gap-2"><button type="button" onClick={() => setEditing(emptyPettyCashEntry(reportBranch))} className="petty-action petty-action-neutral"><Plus className="h-4 w-4" /> Add Row</button><button type="button" onClick={saveReport} className="petty-action petty-action-green"><Save className="h-4 w-4" /> Save Report</button><button type="button" onClick={deleteSavedReport} className="petty-action petty-action-red"><Trash2 className="h-4 w-4" /> Delete Saved</button></div></div>
+      <div className="flex flex-wrap items-start justify-between gap-4"><div className="flex items-center gap-3"><span className="grid h-12 w-12 place-items-center rounded-2xl bg-emerald-100 text-emerald-700 shadow-inner"><WalletCards className="h-6 w-6" /></span><div><h2 className="text-xl font-black text-[#101233]">Petty Cash Management</h2><p className="text-sm font-semibold text-[#6f6597]">Import vouchers, review details, and create the official A4 landscape summary.</p></div></div><div className="flex flex-wrap gap-2"><button type="button" onClick={() => setEditing(emptyPettyCashEntry(reportBranch))} className="petty-action petty-action-neutral"><Plus className="h-4 w-4" /> Add Row</button><button type="button" onClick={saveReport} className="petty-action petty-action-green"><Save className="h-4 w-4" /> Save Report</button><button type="button" onClick={deleteSavedReport} className="petty-action petty-action-red"><Trash2 className="h-4 w-4" /> Delete Saved</button><button type="button" onClick={clearPettyCash} className="petty-action petty-action-red"><Trash2 className="h-4 w-4" /> Clear all vouchers</button></div></div>
       <label className="petty-cash-upload mt-5 cursor-pointer"><Upload className="h-8 w-8 text-violet-600" /><span className="font-black text-[#101233]">Upload Petty Cash CSV</span><span className="text-sm font-semibold text-[#6f6597]">Select the Voucher Request History CSV exported from DOMEX.</span><input type="file" accept=".csv,text/csv" className="sr-only" disabled={busy} onChange={(event) => handleFile(event.target.files?.[0])} /></label>
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><label className="petty-field"><span>Branch</span><input value={reportBranch} onChange={(event) => setReportBranch(event.target.value)} /></label><label className="petty-field"><span>Prepared By</span><input value={preparedBy} onChange={(event) => setPreparedBy(event.target.value)} placeholder="Name / signature" /></label><label className="petty-field"><span>Authorized By</span><input value={authorizedBy} onChange={(event) => setAuthorizedBy(event.target.value)} placeholder="Name / signature" /></label><div className="petty-total-card"><span>Full Total</span><strong>LKR {currency(total)}</strong></div></div>
       {message ? <p className="mt-4 rounded-2xl border border-violet-100 bg-violet-50 px-4 py-3 text-sm font-bold text-violet-900">{message}</p> : null}
@@ -216,7 +230,7 @@ function PettyCashReportPage({ reportRef, companyName, branchName, reportDate, r
   const reportStyle = { "--petty-row-height": `${rowHeight}px`, "--petty-dynamic-font": `${fontSize}px` };
   const reportCompanyName = String(companyName || "DOMESTIC EXPRESS ( PVT ) LTD").toUpperCase().replace(/\(\s*PVT\s*\)/, "( PVT )");
   return <article ref={reportRef} style={reportStyle} className="petty-cash-a4-report">
-    <header className="petty-report-heading"><h2>{reportCompanyName}</h2><h1>SUMMARY OF PETTY CASH EXPENCES</h1></header>
+    <header className="petty-report-heading"><img src="/report-assets/domex-logo.png" alt="DOMEX" style={{ width: 108, margin: "0 auto 4px" }} /><h2>{reportCompanyName}</h2><h1>SUMMARY OF PETTY CASH EXPENCES</h1></header>
     <div className="petty-report-meta">
       <p><strong>BRANCH</strong><span>{String(branchName || "-").toUpperCase()}</span></p>
       <p><strong>DATE</strong><span>{formatPettyCashDate(reportDate)}</span></p>

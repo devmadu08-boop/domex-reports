@@ -1,3 +1,4 @@
+import { exportFile } from "../utils/exportFile.js";
 import { useEffect, useState } from "react";
 import { Gauge, Plus, RefreshCw, Download, LogOut, Save, Search } from "lucide-react";
 import { todayIso } from "../utils/date.js";
@@ -46,7 +47,7 @@ export default function SpeedMeterWorkspace() {
   const days=Array.from({length:dayCount},(_,i)=>{const key=String(i+1).padStart(2,"0");const entry=sheet.days?.[key];let metrics={km:0,cost:0,liters:0};try{metrics=meterMetrics(entry,rider,sheet.petrol_price);}catch{}return{key,date:month+"-"+key,entry,metrics};});
   const totals=days.reduce((s,d)=>({km:s.km+d.metrics.km,cost:s.cost+d.metrics.cost,liters:s.liters+d.metrics.liters}),{km:0,cost:0,liters:0});
   const format=n=>Number(n||0).toLocaleString("en-LK",{maximumFractionDigits:2});
-  function download(value,name,type="application/json") {const url=URL.createObjectURL(new Blob([value],{type}));const a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);}
+  function download(value, name, type = "application/json") { exportFile(new Blob([value], { type }), name); }
   function exportSheet(){
     const escape=v=>'"'+String(v??"").replace(/^[=+@-]/,"'"+String(v??"").slice(0,1)).replaceAll('"','""')+'"';
     const lines=[["DOMEX Vehicle Running Chart",rider.user_name,rider.vehicle_no,rider.branch,month],["Date","Status","IN time","OUT time","IN meter","OUT meter","KM","Liters","Fuel cost LKR","Route","Notes"],

@@ -1,3 +1,4 @@
+import { exportFile } from "../utils/exportFile.js";
 import { upgradeDefaultCaptions } from "../../shared/whatsappCaptions.js";
 import { DEFAULT_DELIVERED_RIDER_TEMPLATE, DELIVERED_RIDER_TEMPLATE_PRESETS } from "../utils/deliveredRiderWhatsAppTemplates.js";
 import {
@@ -674,6 +675,21 @@ export function getAllReports() {
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
+// One branch-scoped write makes a multi-date reset undoable as a single action.
+export function updateSavedFinanceReports(update) {
+  const store = readStore();
+  const next = update(store);
+  if (next !== store) writeStore(next);
+}
+
+export function clearSavedPettyCashReports() {
+  updateSavedFinanceReports(store => Object.fromEntries(Object.entries(store).map(([date, report]) => {
+    if (!report.pettyCash) return [date, report];
+    const { pettyCash, ...kept } = report;
+    return [date, { ...kept, updatedAt: new Date().toISOString() }];
+  })));
+}
+
 export function clearReportByDate(date) {
   const store = readStore();
   delete store[date];
@@ -768,14 +784,7 @@ export function downloadBackupFile(reason = "manual") {
   };
   const date = new Date().toISOString().slice(0, 10);
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `Daily_Courier_Report_System_Backup_${date}.json`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+  exportFile(blob, `Daily_Courier_Report_System_Backup_${date}.json`);
   return data;
 }
 

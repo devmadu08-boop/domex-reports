@@ -1,6 +1,7 @@
 const {app,BrowserWindow,Menu,ipcMain,dialog,shell,protocol,session,net,safeStorage,Notification,Tray,screen}=require('electron');
 const fs=require('node:fs'),path=require('node:path'),{spawn}=require('node:child_process');
 const {Vault}=require('./vault.cjs');
+const {createDeliveredArchive}=require('./deliveredArchive.cjs');
 const crypto=require('node:crypto');
 const {ORIGIN,BACKEND,trustedUrl,createResponse}=require('./localProtocol.cjs');
 const {makeWorkbook}=require('./workbook.cjs');
@@ -12,7 +13,7 @@ const data=testMode?process.env.DOMEX_DESKTOP_TEST_PROFILE:smoke||interaction?pa
 if(!data||!path.isAbsolute(data))throw Error('Invalid desktop profile directory.');
 fs.mkdirSync(data,{recursive:true});app.setPath('userData',data);
 protocol.registerSchemesAsPrivileged([{scheme:'domex',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
-let window,splash,tray,vault,state,updater,quitting=false,starting=true;
+let window,splash,tray,vault,state,updater,archive,quitting=false,starting=true;
 const icon=path.join(__dirname,'frontend','desktop-icon.ico');
 const root=path.join(__dirname,'frontend');
 function log(text){const file=path.join(data,'desktop.log');if(fs.existsSync(file)&&fs.statSync(file).size>1000000)fs.renameSync(file,file+'.previous');fs.appendFileSync(file,new Date().toISOString()+' '+text+'\n');}
@@ -31,7 +32,22 @@ async function migrateLegacy(){
   finally{migration.destroy();session.defaultSession.protocol.unhandle('https');}
 }
 function handle(channel,fn){ipcMain.handle(channel,async(event,...args)=>{trusted(event);return fn(...args);});}
-async function exportSheet(rows,filename){const workbook=makeWorkbook(rows);const name=path.basename(String(filename||'DOMEX_Meter.xlsx')).replace(/[<>:"/\\|?*]/g,'_').replace(/\.xlsx$/i,'')+'.xlsx';const selected=await dialog.showSaveDialog(window,{defaultPath:name,filters:[{name:'Excel workbook',extensions:['xlsx']}]});if(selected.canceled)return {message:'Export cancelled.'};await workbook.xlsx.writeFile(selected.filePath);return {message:'Excel workbook saved: '+path.basename(selected.filePath)};}
+async function offerExportOpen(file){
+  if(!file||!window||window.isDestroyed()||!/^\.(pdf|png|jpg|jpeg|csv|xls|xlsx|json)$/i.test(path.extname(file))) return;
+  const result=await dialog.showMessageBox(window,{type:'question',buttons:['Close','Open file'],defaultId:0,cancelId:0,
+    message:'Export saved',detail:path.basename(file)+' — Open the exported file?'});
+  if(result.response===1){
+    const error=await shell.openPath(file);
+    if(error)dialog.showErrorBox('Could not open export',error);
+  }
+}
+
+function deliveredArchive(){
+  archive ??= createDeliveredArchive(data);
+  return archive;
+}
+
+async function exportSheet(rows,filename){const workbook=makeWorkbook(rows);const name=path.basename(String(filename||'DOMEX_Meter.xlsx')).replace(/[<>:"/\\|?*]/g,'_').replace(/\.xlsx$/i,'')+'.xlsx';const selected=await dialog.showSaveDialog(window,{defaultPath:name,filters:[{name:'Excel workbook',extensions:['xlsx']}]});if(selected.canceled)return {message:'Export cancelled.'};await workbook.xlsx.writeFile(selected.filePath);void offerExportOpen(selected.filePath).catch(()=>{});return {message:'Excel workbook saved: '+path.basename(selected.filePath)};}
 async function setup(){
   app.setAppUserModelId('com.domex.dailyreports');vault=new Vault(data,safeStorage);await migrateLegacy();
   try{state=vault.read();}catch(error){
@@ -59,12 +75,28 @@ async function setup(){
   });
   window.webContents.on('will-attach-webview',event=>event.preventDefault());
   session.defaultSession.setPermissionRequestHandler((contents,permission,callback)=>callback(contents===window?.webContents&&trustedUrl(contents.getURL())&&permission==='clipboard-sanitized-write'));
-  session.defaultSession.on('will-download',(_event,item)=>{const name=path.basename(item.getFilename());item.setSaveDialogOptions({defaultPath:path.join(app.getPath('documents'),name)});item.once('done',(_e,result)=>{if(result==='completed')notify('Export saved',name);});});
+  session.defaultSession.on('will-download',(_event,item,contents)=>{
+    if(contents!==window?.webContents)return;
+    const name=path.basename(item.getFilename());
+    item.setSaveDialogOptions({defaultPath:path.join(app.getPath('documents'),name)});
+    item.once('done',(_e,result)=>{if(result==='completed')void offerExportOpen(item.getSavePath()).catch(()=>{});});
+  });
   window.on('maximize',tellState);window.on('unmaximize',tellState);
   window.on('close',event=>{if(state.settings.closeToTray&&!quitting&&!testMode&&!smoke&&!interaction){event.preventDefault();window.hide();return;}save(s=>({...s,settings:{...s.settings,bounds:window.getNormalBounds(),maximized:window.isMaximized()}}));});
   window.on('closed',()=>{window=null;});
   ipcMain.on('desktop:storage-read',event=>{try{trusted(event);const values={...state.values};if(!testMode){const key='daily-courier-report-system-session-v1';try{const saved=JSON.parse(values[key]||'null');if(saved){const lease=saved.authProvider==='google'&&state.googleLease?.email===saved.email?state.googleLease:state.accounts?.[String(saved.homeBranchName||saved.branchName).toLowerCase()];if(!lease||!Number.isFinite(lease.verifiedAt)||Date.now()-lease.verifiedAt>7*86400000)delete values[key];}}catch{delete values[key];}}event.returnValue={values,restorePending:Boolean(state.restorePending)};}catch(error){event.returnValue={error:error.message};}});
   ipcMain.on('desktop:storage-write',(event,op)=>{try{trusted(event);if(!op||!['set','remove','clear'].includes(op.type)||typeof(op.key||'')!=='string'||String(op.key||'').length>500||op.type==='set'&&(typeof op.value!=='string'||op.value.length>50*1024*1024))throw Error('Invalid cache operation.');save(s=>{const values={...s.values};if(op.type==='set')Object.defineProperty(values,op.key,{value:op.value,enumerable:true,writable:true,configurable:true});if(op.type==='remove')delete values[op.key];return {...s,values:op.type==='clear'?{}:values};});event.returnValue={ok:true};}catch(error){event.returnValue={error:error.message};}});
+  handle('desktop:archive-delivered',(meta,pdf)=>deliveredArchive().save(meta,pdf));
+  handle('desktop:open-archived-delivered',async meta=>{
+    const file=deliveredArchive().find(meta);
+    if(!file)throw Error('No local Delivered PDF for this rider and date.');
+    const error=await shell.openPath(file);if(error)throw Error(error);
+    return {ok:true};
+  });
+  handle('desktop:open-database',async()=>{
+    const error=await shell.openPath(deliveredArchive().directory);if(error)throw Error(error);
+    return {ok:true};
+  });
   handle('desktop:version',()=>VERSION);handle('domex:export-sheet',exportSheet);
   let rendererReady=false;
   const showReady=()=>{if(rendererReady||!window)return;rendererReady=true;splash?.destroy();splash=null;if(!smoke){window.show();if(state.settings.maximized)window.maximize();}};
@@ -94,6 +126,6 @@ async function setup(){
   if(!testMode&&!smoke&&!interaction){const checkUpdates=()=>{if(state.settings.automaticUpdates===false)return;updater.check().then(update=>{if(update.available&&state.settings.lastNotifiedVersion!==update.version){notify('DOMEX update available','Open Desktop settings to download version '+update.version);save(s=>({...s,settings:{...s.settings,lastNotifiedVersion:update.version}}));}}).catch(()=>{});};setTimeout(checkUpdates,30000).unref();setInterval(checkUpdates,6*60*60*1000).unref();}
 }
 if(!app.requestSingleInstanceLock())app.quit();else{
-  app.on('second-instance',show);app.on('activate',show);app.on('before-quit',()=>{quitting=true;});app.on('window-all-closed',()=>{if(starting)return;if(!state?.settings.closeToTray||quitting||testMode||smoke||interaction)app.quit();});
+  app.on('second-instance',show);app.on('activate',show);app.on('before-quit',()=>{quitting=true;archive?.close();archive=null;});app.on('window-all-closed',()=>{if(starting)return;if(!state?.settings.closeToTray||quitting||testMode||smoke||interaction)app.quit();});
   app.whenReady().then(setup).catch(error=>{log(error.message);splash?.destroy();if(testMode||smoke){fs.writeFileSync(path.join(data,'startup-error.txt'),error.stack||error.message);app.exit(1);}else{dialog.showErrorBox('DOMEX could not start',error.message);app.quit();}});
 }

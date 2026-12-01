@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Banknote, Calculator, Save, WalletCards } from "lucide-react";
-import { addDataChangeListener, getAllReports, getReportByDate, saveReportType } from "../services/reportStorage.js";
+import { Banknote, Calculator, Save, Trash2, WalletCards } from "lucide-react";
+import { addDataChangeListener, getAllReports, getReportByDate, saveReportType, updateSavedFinanceReports } from "../services/reportStorage.js";
 import { buildFinanceDocuments, buildInvoiceDocument } from "../utils/accountDocuments.js";
 import AccountDocument from "./AccountDocument.jsx";
 import AccountInvoiceStudio from "./AccountInvoiceStudio.jsx";
 import {
-  amount, banks, closingItems, countCash, denominations, hasCount, invoiceReceivables, pettyCashForDate,
-  previousAccountState, riderCollections, round, settlementRows, shiftDate, sum,
+  amount, applySettledItems, banks, closingItems, countCash, denominations, depositRows, hasCount, invoiceReceivables, pettyCashForDate,
+  previousAccountState, removeAccountRecord, riderCollections, round, settlementDate, settlementRows, shiftDate, sum,
 } from "../utils/cashAccount.js";
 import "./AccountCashDesk.css";
 import CashCalculator from "./CashCalculator.jsx";
@@ -73,13 +73,14 @@ function Table({ headings, children }) {
   return <div className="account-table"><table><thead><tr>{headings.map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>{children}</tbody></table></div>;
 }
 
-export default function AccountCashDesk({ date, branch, floatAmount, canOpenPettyCash, onOpenPettyCash, onDateChange }) {
-  const [view, setView] = useState("overview");
+export default function AccountCashDesk({ date, initialView = "overview", branch, floatAmount, canOpenPettyCash, onOpenPettyCash, onDateChange }) {
+  const [view, setView] = useState(initialView);
   const [, setRevision] = useState(0);
   const [draft, setDraft] = useState(null);
   const [message, setMessage] = useState("");
   const [documentType, setDocumentType] = useState("pending");
   const [invoicePreview, setInvoicePreview] = useState(null);
+  const [settlementStage, setSettlementStage] = useState("closing");
   useEffect(() => addDataChangeListener(() => setRevision(value => value + 1)), []);
   useEffect(() => {
     const refresh = () => setRevision(value => value + 1);
@@ -90,8 +91,11 @@ export default function AccountCashDesk({ date, branch, floatAmount, canOpenPett
   const reports = getAllReports();
   const saved = reports.find(row => row.date === date)?.account || {};
   const record = draft?.value || saved;
-  const { end = {}, morning = {}, petty = {} } = record;
-  const { previous, items, usedVouchers } = previousAccountState(reports, date);
+  const { end = {}, morning: regularMorning = {}, sameDayMorning = {}, petty = {} } = record;
+  const hasTwoSettlements = end.done && settlementDate(date, end) === date && regularMorning.done && !regularMorning.afterSameDayClosing;
+  const morningKey = hasTwoSettlements && settlementStage === "closing" ? "sameDayMorning" : "morning";
+  const morning = morningKey === "sameDayMorning" ? sameDayMorning : regularMorning;
+  const { previous, nextDue, items, usedVouchers } = previousAccountState(reports, date);
   const liveRiders = riderCollections(getReportByDate(date).delivered);
   const riders = end.done ? end.riderSnapshot || [] : liveRiders.map(rider => ({
     ...rider, actual: (end.riderActual || []).find(row => row.id === rider.id)?.actual,
@@ -101,11 +105,19 @@ export default function AccountCashDesk({ date, branch, floatAmount, canOpenPett
   const invoices = saved.invoices || [];
   const invoiceItems = invoiceReceivables(date, invoices).map(row => ({ ...row, left: row.remaining }));
   const pendingReceipts = round(sum(end.customers || []) + sum(end.advances || []) + sum(invoiceItems));
-  const bankDue = round(Object.keys(banks).reduce((total, key) => total + amount(end.banks?.[key]), 0));
+  const deposits = depositRows(end);
+  const dueDate = settlementDate(date, end);
+  const bankDue = sum(deposits);
+  const sameDay = Boolean(morningKey === "sameDayMorning" || morning.afterSameDayClosing || (!hasTwoSettlements && !morning.done && end.done && dueDate === date));
+  const morningItems = sameDay ? [...applySettledItems(items, hasTwoSettlements ? regularMorning : null, date), ...closingItems(date, end)] : items;
+  const openingSource = sameDay ? { date, cash: countCash(end.cash) } : previous;
   const closingCash = countCash(end.cash);
   const settlements = morning.done && morning.settlementSnapshot
-    ? morning.settlementSnapshot : settlementRows(items, morning.payments, date);
+    ? morning.settlementSnapshot : settlementRows(morningItems, morning.payments, date);
   const pettySource = pettyCashForDate(reports, date, floatAmount);
+  if (morningKey === "sameDayMorning") {
+    for (const voucher of regularMorning.paidVouchers || []) usedVouchers.add(voucher.id);
+  }
   const voucherChoices = pettySource.entries.filter(voucher => !usedVouchers.has(voucher.id)
     && (voucher.floatStatus !== "passed" || morning.voucherIds?.includes(voucher.id)));
   const paidVouchers = morning.done ? morning.paidVouchers || [] : voucherChoices
@@ -115,30 +127,38 @@ export default function AccountCashDesk({ date, branch, floatAmount, canOpenPett
   const received = sum(settlements.filter(row => !row.isBank), "paidNow");
   const banked = sum(settlements.filter(row => row.isBank), "paidNow");
   const expected = round(morningCash + received - banked - sum(paidVouchers) - sum(morning.expenses || []));
-  const prior = morning.done ? morning.previousClosing || previous : previous;
+  const prior = morning.done ? morning.previousClosing || openingSource : openingSource;
   const openingDiff = prior && hasCount(morning.opening) ? round(morningCash - prior.cash) : null;
   const closingDiff = hasCount(morning.closing) ? round(countCash(morning.closing) - expected) : null;
   const floatSnapshot = petty.done ? petty.floatSnapshot : null;
   const pendingVouchers = floatSnapshot?.pendingTotal ?? pettySource.pendingTotal;
   const authorizedFloat = floatSnapshot?.floatAmount ?? amount(floatAmount);
   const floatBalance = round(countCash(petty.cash) + pendingVouchers + sum(petty.other || []) - authorizedFloat);
-  function outstandingAfter(rows, closing) {
+  function outstandingAfter(rows, closing, includedClosing) {
     return [
       ...rows.filter(row => row.left > 0).map(row => ({ ...row, due: row.heldNow ? shiftDate(row.due) : row.due })),
-      ...(closing?.done ? closingItems(date, closing).map(row => ({ ...row, left: row.remaining })) : []),
+      ...(closing?.done && !includedClosing ? closingItems(date, closing).map(row => ({ ...row, left: row.remaining })) : []),
       ...invoiceItems,
     ];
   }
-  const outstanding = outstandingAfter(settlements, end);
-  const officialOutstanding = outstandingAfter(settlementRows(items, saved.morning?.done ? saved.morning.payments : [], date), saved.end);
+  const officialAfterClosing = saved.sameDayMorning?.done ? saved.sameDayMorning : saved.morning?.afterSameDayClosing ? saved.morning : null;
+  const officialSameDay = Boolean(officialAfterClosing?.done && saved.end?.done);
+  const officialItems = officialSameDay ? [
+    ...applySettledItems(items, officialAfterClosing === saved.morning ? null : saved.morning, date),
+    ...closingItems(date, saved.end),
+  ] : items;
+  const officialOutstanding = outstandingAfter(
+    settlementRows(officialItems, officialSameDay ? officialAfterClosing.payments : saved.morning?.done ? saved.morning.payments : [], date), saved.end, officialSameDay,
+  );
   const documents = buildFinanceDocuments({
-    date, end: saved.end || {}, morning: saved.morning || {}, petty: saved.petty || {},
+    date, end: saved.end || {}, morning: saved.morning || {}, sameDayMorning: saved.sameDayMorning, petty: saved.petty || {},
     outstanding: officialOutstanding, pettyFloat: { floatAmount, pendingTotal: pettySource.pendingTotal },
   });
-  const invoiceIssueBlocked = reports.some(row => row.date > date && row.account?.morning?.done);
-  const laterFinalized = reports.some(row => row.date > date && (row.account?.end?.done || row.account?.morning?.done));
+  const invoiceIssueBlocked = reports.some(row => row.date > date && (row.account?.morning?.done || row.account?.sameDayMorning?.done));
+  const laterFinalized = reports.some(row => row.date > date && (row.account?.end?.done || row.account?.morning?.done || row.account?.sameDayMorning?.done));
 
   function change(section, patch) {
+    if (section === "morning") section = morningKey;
     setDraft({ base: draft?.base ?? JSON.stringify(saved), value: { ...record, [section]: { ...record[section], ...patch } } });
     setMessage("");
   }
@@ -171,14 +191,16 @@ export default function AccountCashDesk({ date, branch, floatAmount, canOpenPett
     if (section !== "petty" && laterFinalized) error = "A later finalized record depends on this date.";
     else if (section === "end") {
       if (!validCount(end.cash)) error = "Enter a physical cash count. Enter zero if there is no cash.";
-      else if (previous && !morning.done) error = "Finalize this date’s morning settlement first.";
-      else if (Object.keys(banks).some(key => !validAmount(end.banks?.[key]))) error = "Enter all three bank totals, including zeros.";
+      else if (previous && nextDue <= date && !regularMorning.done) error = "Finalize the previous closing’s morning settlement first.";
+      else if (dueDate < date) error = "Choose a settlement date on or after the closing date.";
+      else if (deposits.some(row => !Object.hasOwn(banks, row.kind) || !validAmount(row.amount))) error = "Complete each deposit amount or remove the unfinished row.";
       else if (!validRows(end.customers) || !validRows(end.advances)) error = "Complete all pending receipt entries.";
       else if (!completeRiders) error = "Enter actual cash collected for every rider.";
       else if (riderDifference && !end.note?.trim()) error = "Explain the rider collection variance in the handover note.";
-      patch = { riderSnapshot: riders, riderActual: [] };
+      patch = { riderSnapshot: riders, riderActual: [], settlementDate: dueDate };
     } else if (section === "morning") {
-      if ((!previous && !items.length) || end.done) error = "Morning settlement requires an earlier closing or outstanding invoice and an open Day End for this date.";
+      if ((!openingSource && !morningItems.length) || (end.done && !sameDay)) error = "Choose the settlement date saved on the closing, or use a date with an open Day End.";
+      else if (!sameDay && previous && nextDue > date) error = "This closing is scheduled for settlement on " + nextDue + ".";
       else if (!validCount(morning.opening) || !validCount(morning.closing)) error = "Complete both physical cash counts.";
       else if (!validRows(morning.expenses)) error = "Complete all expense entries.";
       else if ((morning.voucherIds || []).length !== paidVouchers.length) error = "Review vouchers that are unavailable or already recorded as paid.";
@@ -190,26 +212,74 @@ export default function AccountCashDesk({ date, branch, floatAmount, canOpenPett
       else if (expected < 0) error = "Payments exceed the cash available.";
       else if ((openingDiff || closingDiff || settlements.some(row => !row.isBank && row.left > 0 && row.due <= date))
         && !morning.note?.trim()) error = "Explain variances or overdue receipts in the settlement note.";
-      patch = { paidVouchers, settlementSnapshot: settlements, previousClosing: previous };
+      patch = { paidVouchers, settlementSnapshot: settlements, previousClosing: openingSource, afterSameDayClosing: sameDay };
     } else {
       if (!validCount(petty.cash) || authorizedFloat <= 0 || !validRows(petty.other)) error = "Set the authorized float in Petty Cash Management and complete the physical count and entries.";
       patch = { floatSnapshot: { floatAmount: authorizedFloat, pendingTotal: pendingVouchers } };
     }
     if (error) return setMessage(error);
     if (!window.confirm("Finalize and lock this record?")) return;
-    save({ ...record, [section]: { ...record[section], ...patch, done: true, savedAt: new Date().toISOString() } });
+    const key = section === "morning" ? morningKey : section;
+    save({ ...record, [key]: { ...record[key], ...patch, done: true, savedAt: new Date().toISOString() } });
   }
 
   function reopen(section) {
-    const futurePayment = section === "end" && reports.some(row => row.date > date
+    const futurePayment = section === "end" && reports.some(row => row.date >= date
       && row.account?.morning?.payments?.some(payment => payment.id.startsWith(date + ":")));
-    if (section !== "petty" && (laterFinalized || futurePayment || (section === "morning" && end.done))) {
+    if (section !== "petty" && (laterFinalized || futurePayment || (section === "morning" && end.done && !morning.afterSameDayClosing) || (section === "end" && (regularMorning.afterSameDayClosing && regularMorning.done || sameDayMorning.done)))) {
       return setMessage("A linked record depends on this phase. Clear the linked draft or reopen the later record first.");
     }
     if (!window.confirm("Reopen this record for correction?")) return;
+    if (section === "morning") section = morningKey;
     const current = record[section];
     const patch = section === "end" ? { riderActual: (current.riderSnapshot || []).map(({ id, actual }) => ({ id, actual })) } : {};
     save({ ...record, [section]: { ...current, ...patch, done: false } });
+  }
+
+  function deleteRecord(section, id) {
+    if (draft && !window.confirm("Discard unsaved account edits before deleting a saved record?")) return;
+    try {
+      let removed = false;
+      updateSavedFinanceReports(store => {
+        const result = removeAccountRecord(store, date, section, id);
+        if (result.store === store) return store;
+        const linked = result.linked.length ? " Linked morning settlements will also be cleared: " + result.linked.join(", ") + "." : "";
+        const label = section === "invoice" ? "invoice" : views.find(([key]) => key === section)?.[1] || section;
+        if (!window.confirm("Delete this " + label + " record for " + date + "?" + linked)) return store;
+        removed = true;
+        return result.store;
+      });
+      if (removed) { setDraft(null); setInvoicePreview(null); setMessage("Account record deleted."); }
+    } catch (error) { setMessage(error.message || "Could not delete this record."); }
+  }
+
+  function clearAccount() {
+    const label = view === "history" ? "every date" : date;
+    if (!window.confirm("Clear all Account closings, settlements, float counts and invoices for this branch across " + label + "?")) return;
+    try {
+      let applied = false;
+      updateSavedFinanceReports(store => {
+        if (view === "history") {
+          applied = true;
+          return Object.fromEntries(Object.entries(store).map(([key, value]) =>
+            [key, value.account ? { ...value, account: null, updatedAt: new Date().toISOString() } : value]));
+        }
+        let next = store;
+        const linked = new Set();
+        for (const section of ["end", "morning", "sameDayMorning", "petty", "invoice"]) {
+          const ids = section === "invoice" ? (store[date]?.account?.invoices || []).map(invoice => invoice.id) : [undefined];
+          for (const id of ids) {
+            const result = removeAccountRecord(next, date, section, id);
+            next = result.store;
+            result.linked.forEach(key => { if (key !== date) linked.add(key); });
+          }
+        }
+        if (linked.size && !window.confirm("Also clear linked morning settlements on " + [...linked].join(", ") + "?")) return store;
+        applied = true;
+        return next;
+      });
+      if (applied) { setDraft(null); setInvoicePreview(null); setMessage("Account clear completed."); }
+    } catch (error) { setMessage(error.message || "Could not clear the Account records."); }
   }
 
   function openDocument(type) {
@@ -230,7 +300,8 @@ export default function AccountCashDesk({ date, branch, floatAmount, canOpenPett
     return true;
   }
 
-  const active = record[view] || {};
+  const activeKey = view === "morning" ? morningKey : view;
+  const active = record[activeKey] || {};
   const editable = ["end", "morning", "petty"].includes(view);
   const chooseDate = next => {
     if (!draft || window.confirm("Switch date and discard unsaved changes?")) onDateChange(next);
@@ -247,8 +318,14 @@ export default function AccountCashDesk({ date, branch, floatAmount, canOpenPett
       {editable && (active.done
         ? <button className="account-button" onClick={() => reopen(view)}>Reopen</button>
         : <button className="account-button primary" onClick={() => finalize(view)}>Finalize</button>)}
-      {view === "end" && end.done && <button className="account-button" onClick={() => chooseDate(shiftDate(date))}>Next date</button>}
-      {editable && documents[view] && <button className="account-button" onClick={() => openDocument(view)}>View finalized report</button>}
+      {view === "end" && end.done && <button className="account-button" onClick={() => {
+        if (dueDate === date) { setSettlementStage("closing"); setView("morning"); }
+        else if (!draft || window.confirm("Switch date and discard unsaved changes?")) onDateChange(dueDate, "morning");
+      }}>Open settlement · {dueDate}</button>}
+      {editable && saved[activeKey] && <button className="account-button danger" onClick={() => deleteRecord(activeKey)}><Trash2 size={16} /> Delete record</button>}
+      {view === "history" && <button className="account-button danger" onClick={clearAccount}><Trash2 size={16} /> Clear all Account records</button>}
+      {view !== "history" && Object.keys(saved).length > 0 && <button className="account-button danger" onClick={clearAccount}>Clear this date</button>}
+      {editable && documents[activeKey] && <button className="account-button" onClick={() => openDocument(activeKey)}>View finalized report</button>}
       {view === "pending" && <button className="account-button" onClick={() => openDocument("pending")}>View pending cash report</button>}
     </div>
     {message && <p className="account-message" role="status">{message}</p>}
@@ -256,10 +333,16 @@ export default function AccountCashDesk({ date, branch, floatAmount, canOpenPett
       <header className="account-banner"><Banknote size={30} /><div><h2>{views.find(([id]) => id === view)?.[1]}</h2><p>DOMEX · {branch} · {date}</p></div></header>
 
       {view === "overview" && <>
+        <div className="account-overview-actions">
+          <button className="account-button primary" onClick={() => setView("end")}>Prepare Day End</button>
+          <button className="account-button" onClick={() => setView("morning")}>Reconcile cash</button>
+          <button className="account-button" onClick={() => setView("invoices")}>Create invoice</button>
+          <button className="account-button" onClick={() => openDocument("pending")}>View pending cash</button>
+        </div>
         <Metrics items={[["Physical closing cash", hasCount(end.cash) ? closingCash : null],
           ["Morning final recount", hasCount(morning.closing) ? countCash(morning.closing) : null],
-          ["Outstanding receipts", sum(outstanding.filter(row => !isBank(row)), "left")],
-          ["Unbanked deposits", sum(outstanding.filter(isBank), "left")]]} />
+          ["Outstanding receipts", sum(officialOutstanding.filter(row => !isBank(row)), "left")],
+          ["Unbanked deposits", sum(officialOutstanding.filter(isBank), "left")]]} />
         <div className="account-grid">
           <Panel title="Day End"><p>Count branch cash and reconcile rider collections and deposits.</p><button className="account-button" onClick={() => setView("end")}>Open Day End</button></Panel>
           <Panel title="Morning Settlement"><p>Recount cash, record receipts and deposits, and link paid vouchers.</p><button className="account-button" onClick={() => setView("morning")}>Open Morning</button></Panel>
@@ -268,14 +351,34 @@ export default function AccountCashDesk({ date, branch, floatAmount, canOpenPett
 
       {view === "end" && <>
         <Metrics items={[["Physical cash", hasCount(end.cash) ? closingCash : null], ["Pending receipts", pendingReceipts],
-          ["Rider variance", riders.length ? riderDifference : null], ["Bank due next day", bankDue]]} />
+          ["Rider variance", riders.length ? riderDifference : null], ["Scheduled bank deposits", bankDue]]} />
         <div className="account-grid">
           <CashCount title="Physical closing cash" cash={end.cash} onChange={cash => change("end", { cash })} locked={end.done} />
-          <Panel title="Next day deposits"><div className="account-fields">{Object.entries(banks).map(([key, label]) =>
-            <div key={key}><Field label={label} value={end.banks?.[key]} disabled={end.done}
-              onChange={value => change("end", { banks: { ...end.banks, [key]: value } })} />
-              <Field label={label + " reference"} value={end.bankRefs?.[key]} text disabled={end.done}
-                onChange={value => change("end", { bankRefs: { ...end.bankRefs, [key]: value } })} /></div>)}</div>
+          <Panel title="Bank deposits">
+            <label className="account-field"><span>Morning settlement date</span>
+              <input type="date" min={date} value={dueDate} disabled={end.done}
+                onChange={event => { if (event.target.value) change("end", { settlementDate: event.target.value }); }} />
+            </label>
+            <p className="account-muted">Choose the working date after a holiday, or select the closing date to settle on the same day.</p>
+            {deposits.map((row, index) => {
+              const edit = (key, value) => change("end", { depositMode: "rows", deposits: deposits.map(item =>
+                item.id === row.id ? { ...item, [key]: value } : item) });
+              return <div className="account-deposit-row" key={row.id}>
+                <label className="account-field"><span>Deposit {index + 1} type</span>
+                  <select aria-label={"Deposit " + (index + 1) + " type"} value={row.kind} disabled={end.done}
+                    onChange={event => edit("kind", event.target.value)}>
+                    {Object.entries(banks).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                  </select>
+                </label>
+                <Field label={"Deposit " + (index + 1) + " reference"} value={row.name} text disabled={end.done} onChange={value => edit("name", value)} />
+                <Field label={"Deposit " + (index + 1) + " amount"} value={row.amount} disabled={end.done} onChange={value => edit("amount", value)} />
+                {!end.done && <button type="button" className="account-button"
+                  onClick={() => change("end", { depositMode: "rows", deposits: deposits.filter(item => item.id !== row.id) })}>Remove</button>}
+              </div>;
+            })}
+            {!end.done && <button type="button" className="account-button" onClick={() => change("end", {
+              depositMode: "rows", deposits: [...deposits, { id: crypto.randomUUID(), kind: "cash", name: "", amount: "" }],
+            })}>Add deposit</button>}
             <p className="account-total">Projected cash after deposits <strong>{money(round(closingCash + pendingReceipts - bankDue))}</strong></p>
           </Panel>
           <div className="account-invoice">
@@ -298,7 +401,11 @@ export default function AccountCashDesk({ date, branch, floatAmount, canOpenPett
       </>}
 
       {view === "morning" && <>
-        <p className="account-muted">{prior ? "Opening source: finalized Day End on " + prior.date : "Finalize a previous Day End to start morning settlement."}</p>
+        {hasTwoSettlements && <div className="account-tabs" aria-label="Settlement sessions">
+          <button type="button" aria-pressed={settlementStage === "earlier"} onClick={() => setSettlementStage("earlier")}>Earlier morning</button>
+          <button type="button" aria-pressed={settlementStage === "closing"} onClick={() => setSettlementStage("closing")}>After today’s closing</button>
+        </div>}
+        <p className="account-muted">{prior ? "Opening source: finalized Day End on " + prior.date : "Finalize a Day End or issue a customer invoice to start settlement."}</p>
         <Metrics items={[["Previous closing", prior?.cash], ["Opening variance", openingDiff], ["Expected cash in hand", expected], ["Final recount variance", closingDiff]]} />
         <div className="account-grid">
           <CashCount title="Opening recount" cash={morning.opening} onChange={opening => change("morning", { opening })} locked={morning.done} />
@@ -353,7 +460,7 @@ export default function AccountCashDesk({ date, branch, floatAmount, canOpenPett
       </>}
 
       {view === "pending" && <Panel title="Outstanding receivables and bank deposits">
-        {outstanding.length ? <Table headings={["Type / reference", "Origin", "Due", "Outstanding", "Status"]}>{outstanding.map(row =>
+        {officialOutstanding.length ? <Table headings={["Type / reference", "Origin", "Due", "Outstanding", "Status"]}>{officialOutstanding.map(row =>
           <tr key={row.id}><td><strong>{row.name}</strong><small>{kindLabel(row)}</small></td><td>{row.origin}</td><td>{row.due}</td>
             <td>{money(row.left)}</td><td>{row.due < date ? "Overdue" : row.held || row.heldNow ? "Held" : row.due === date ? "Due today" : "Upcoming"}</td></tr>)}</Table>
           : <p className="account-muted">No outstanding items for this date.</p>}
@@ -361,7 +468,7 @@ export default function AccountCashDesk({ date, branch, floatAmount, canOpenPett
 
       {view === "invoices" && <>
         <div hidden={Boolean(invoicePreview)}><AccountInvoiceStudio invoices={invoices} onIssue={issueInvoice}
-          onPreview={(invoice, issued) => setInvoicePreview({ invoice, issued })} issueBlocked={invoiceIssueBlocked} /></div>
+          onPreview={(invoice, issued) => setInvoicePreview({ invoice, issued })} onDelete={id => deleteRecord("invoice", id)} issueBlocked={invoiceIssueBlocked} /></div>
         {invoicePreview && <>
           <button className="account-button" onClick={() => setInvoicePreview(null)}>Back to Invoice Studio</button>
           <AccountDocument key={invoicePreview.invoice.id + String(invoicePreview.issued)} branch={branch} date={date}

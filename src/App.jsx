@@ -226,6 +226,7 @@ export default function App() {
   const [googleApprovals, setGoogleApprovals] = useState([]);
   const [activeTab, setActiveTab] = useState(() => getTabFromPath(window.location.pathname));
   const [selectedDate, setSelectedDate] = useState(todayIso());
+  const [accountJump, setAccountJump] = useState(null);
   const [searchDate, setSearchDate] = useState("");
   const [courierRows, setCourierRows] = useState([]);
   const [operation, setOperation] = useState(null);
@@ -1525,9 +1526,10 @@ export default function App() {
 
         {effectiveActiveTab === "account" && (
           <AccountCashDesk key={session.branchName + ":" + selectedDate} date={selectedDate}
+            initialView={accountJump?.date === selectedDate ? accountJump.view : "overview"}
             branch={settings.branchName || session.branchName} floatAmount={settings.pettyCashFloatAmount}
             canOpenPettyCash={canAccessTab(session, "pettyCash")} onOpenPettyCash={() => setActiveTab("pettyCash")}
-            onDateChange={setSelectedDate} />
+            onDateChange={(next, view) => { setAccountJump(view ? { date: next, view } : null); setSelectedDate(next); }} />
         )}
 
         {effectiveActiveTab === "pettyCash" && (

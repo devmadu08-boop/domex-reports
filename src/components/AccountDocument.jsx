@@ -99,7 +99,7 @@ function RecipientDialog({ contact, busy, onClose, onSend, message }) {
 
 function DocumentPage({ doc, date, branch, sections, index, length, pageRef, mono }) {
   return <article ref={pageRef} className={"finance-page" + (mono ? " finance-mono" : "")}>
-    <header className="finance-heading"><div className="finance-logo">DOMEX</div>
+    <header className="finance-heading"><img className="finance-logo" src="/report-assets/domex-logo.png" alt="DOMEX" />
       <div><span>Domestic Express (Pvt) Ltd · {branch}</span><h2>{doc.title}</h2></div>
       <div className="finance-date"><strong>{date}</strong><span>{doc.status}</span></div>
     </header>
@@ -125,7 +125,8 @@ function printFinancePages(elements) {
   const frame = document.createElement("iframe");
   frame.title = "Print Account report";
   frame.className = "account-print-frame";
-  frame.onload = () => {
+  frame.onload = async () => {
+    await Promise.all([...frame.contentDocument.images].map(image => image.decode().catch(() => {})));
     const target = frame.contentWindow;
     target.addEventListener("afterprint", () => frame.remove(), { once: true });
     target.focus();
