@@ -230,7 +230,7 @@ function PettyCashReportPage({ reportRef, companyName, branchName, reportDate, r
   const reportStyle = { "--petty-row-height": `${rowHeight}px`, "--petty-dynamic-font": `${fontSize}px` };
   const reportCompanyName = String(companyName || "DOMESTIC EXPRESS ( PVT ) LTD").toUpperCase().replace(/\(\s*PVT\s*\)/, "( PVT )");
   return <article ref={reportRef} style={reportStyle} className="petty-cash-a4-report">
-    <header className="petty-report-heading"><img src="/report-assets/domex-logo.png" alt="DOMEX" style={{ width: 108, margin: "0 auto 4px" }} /><h2>{reportCompanyName}</h2><h1>SUMMARY OF PETTY CASH EXPENCES</h1></header>
+    <header className="petty-report-heading"><h2>{reportCompanyName}</h2><h1>SUMMARY OF PETTY CASH EXPENCES</h1></header>
     <div className="petty-report-meta">
       <p><strong>BRANCH</strong><span>{String(branchName || "-").toUpperCase()}</span></p>
       <p><strong>DATE</strong><span>{formatPettyCashDate(reportDate)}</span></p>
